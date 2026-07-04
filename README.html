@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>STM32 Memory Visualizer — 使用说明</title>
+<style>
+  :root {
+    --bg: #f8f9fb;
+    --card: #ffffff;
+    --text: #1a1a2e;
+    --muted: #6b7280;
+    --accent: #002052;
+    --blue: #2563eb;
+    --green: #10b981;
+    --yellow: #f59e0b;
+    --red: #ef4444;
+    --border: #e5e7eb;
+    --radius: 10px;
+    --shadow: 0 1px 3px rgba(0,0,0,.07);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+      "Helvetica Neue", Arial, "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.75;
+  }
+
+  /* ── Hero ── */
+  .hero {
+    background: linear-gradient(150deg, #002052 0%, #003d80 50%, #002052 100%);
+    color: #fff;
+    text-align: center;
+    padding: 60px 24px 48px;
+  }
+  .hero h1 { font-size: 2rem; font-weight: 800; margin-bottom: 8px; letter-spacing: -0.5px; }
+  .hero .tagline { font-size: 1.05rem; opacity: .85; font-weight: 400; }
+  .hero .badge-row { margin-top: 20px; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .hero .badge {
+    display: inline-block; padding: 5px 14px; border-radius: 20px;
+    font-size: .78rem; font-weight: 600; letter-spacing: .3px;
+  }
+  .badge-win  { background: #10b981; color: #fff; }
+  .badge-mac  { background: #6366f1; color: #fff; }
+  .badge-lin  { background: #f59e0b; color: #1a1a2e; }
+  .badge-keil { background: #ef4444; color: #fff; }
+  .badge-iar  { background: #8b5cf6; color: #fff; }
+  .badge-gcc  { background: #0891b2; color: #fff; }
+
+  /* ── Nav ── */
+  nav {
+    position: sticky; top: 0; z-index: 100;
+    background: rgba(255,255,255,.92); backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border); padding: 0 24px;
+    display: flex; gap: 8px; overflow-x: auto; justify-content: center;
+  }
+  nav a {
+    display: inline-block; padding: 14px 18px; font-size: .88rem; font-weight: 600;
+    color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent;
+    white-space: nowrap; transition: .15s;
+  }
+  nav a:hover, nav a.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  /* ── Sections ── */
+  .section {
+    max-width: 860px; margin: 0 auto; padding: 40px 24px;
+  }
+  .section h2 {
+    font-size: 1.4rem; margin-bottom: 20px; color: var(--accent);
+    padding-bottom: 8px; border-bottom: 2px solid var(--border);
+  }
+  .section h3 {
+    font-size: 1.08rem; margin: 28px 0 12px; color: #374151;
+  }
+
+  p { margin-bottom: 12px; color: #4b5563; }
+
+  /* ── Cards ── */
+  .card {
+    background: var(--card); border-radius: var(--radius);
+    padding: 24px; margin-bottom: 20px; box-shadow: var(--shadow);
+  }
+
+  /* ── Steps ── */
+  .steps { counter-reset: step; list-style: none; padding: 0; }
+  .steps li {
+    counter-increment: step; position: relative;
+    padding-left: 52px; margin-bottom: 24px; min-height: 40px;
+  }
+  .steps li::before {
+    content: counter(step);
+    position: absolute; left: 0; top: -2px;
+    width: 34px; height: 34px; border-radius: 50%;
+    background: var(--accent); color: #fff;
+    font-weight: 700; font-size: .95rem; line-height: 34px; text-align: center;
+  }
+  .steps li strong { color: var(--accent); }
+
+  /* ── Code ── */
+  code {
+    background: #f1f5f9; padding: 2px 7px; border-radius: 4px;
+    font-family: "SF Mono", "Fira Code", "Consolas", monospace;
+    font-size: .88rem; color: #be185d;
+  }
+  pre {
+    background: #1e293b; color: #e2e8f0; border-radius: var(--radius);
+    padding: 18px 22px; overflow-x: auto; font-size: .84rem;
+    line-height: 1.7; margin-bottom: 16px;
+  }
+  pre .cmt { color: #94a3b8; }
+  pre .kw  { color: #c084fc; }
+  pre .path { color: #6ee7b7; }
+
+  /* ── Structure ── */
+  .tree {
+    background: #f1f5f9; border-radius: var(--radius); padding: 16px 22px;
+    font-family: "SF Mono", "Fira Code", "Consolas", monospace;
+    font-size: .84rem; line-height: 1.9; margin-bottom: 16px; overflow-x: auto;
+  }
+  .tree .dir  { color: #2563eb; font-weight: 600; }
+  .tree .file { color: #059669; }
+  .tree .exe  { color: #dc2626; font-weight: 700; }
+  .tree .arrow { color: #94a3b8; }
+
+  /* ── Tip / Warn boxes ── */
+  .tip, .warn, .info {
+    border-radius: var(--radius); padding: 14px 18px; margin-bottom: 16px;
+    font-size: .9rem; line-height: 1.6;
+  }
+  .tip  { background: #ecfdf5; border-left: 4px solid var(--green); color: #065f46; }
+  .warn { background: #fffbeb; border-left: 4px solid var(--yellow); color: #92400e; }
+  .info { background: #eff6ff; border-left: 4px solid var(--blue); color: #1e40af; }
+
+  /* ── Dashboard preview table ── */
+  .panel-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px;
+  }
+  .panel-card {
+    background: var(--card); border-radius: var(--radius); padding: 18px;
+    box-shadow: var(--shadow); border-top: 3px solid var(--accent);
+  }
+  .panel-card h4 { font-size: .92rem; margin-bottom: 6px; color: var(--accent); }
+  .panel-card p  { font-size: .82rem; color: var(--muted); margin: 0; }
+
+  /* ── Footer ── */
+  footer {
+    text-align: center; padding: 32px 24px; font-size: .82rem; color: var(--muted);
+  }
+
+  @media (max-width: 700px) {
+    .hero h1 { font-size: 1.4rem; }
+    .panel-grid { grid-template-columns: 1fr; }
+    nav { justify-content: flex-start; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════ -->
+<!--  HERO                                   -->
+<!-- ═══════════════════════════════════════ -->
+<div class="hero">
+  <h1>STM32 Memory Visualizer</h1>
+  <p class="tagline">ARM Linker .map 文件 → 一键生成可视化内存仪表盘</p>
+  <div class="badge-row">
+    <span class="badge badge-win">Windows</span>
+    <span class="badge badge-mac">macOS</span>
+    <span class="badge badge-lin">Linux</span>
+    <span class="badge badge-keil">Keil MDK</span>
+    <span class="badge badge-iar">IAR</span>
+    <span class="badge badge-gcc">ARM GCC</span>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════ -->
+<!--  NAV                                    -->
+<!-- ═══════════════════════════════════════ -->
+<nav>
+  <a href="#quickstart">快速开始</a>
+  <a href="#dashboard">仪表盘面板</a>
+  <a href="#files">文件说明</a>
+  <a href="#build">构建 .exe</a>
+  <a href="#faq">常见问题</a>
+</nav>
+
+<!-- ═══════════════════════════════════════ -->
+<!--  QUICKSTART                             -->
+<!-- ═══════════════════════════════════════ -->
+<div class="section" id="quickstart">
+  <h2>🚀 快速开始（30 秒上手）</h2>
+
+  <h3>第一步：编译你的 STM32 项目</h3>
+  <p>在 Keil / IAR / ARM GCC 中正常编译项目，确保 <code>Output</code> 文件夹中生成了 <code>.map</code> 文件。</p>
+
+  <div class="tip">💡 <strong>检查方式</strong>：打开项目的 <code>Output/</code> 文件夹，确认存在 <code>xxx.map</code> 和 <code>xxx.htm</code>（可选）。</div>
+
+  <h3>第二步：放置 .exe 文件</h3>
+  <p>将 <code>STM32_MemoryViz.exe</code> 复制到项目根目录（和 <code>Output</code> 文件夹<strong>同级</strong>）：</p>
+  <div class="tree">
+<span class="dir">your_project/</span>
+├── <span class="exe">STM32_MemoryViz.exe</span>   <span class="arrow">← 放在这里</span>
+├── <span class="dir">Output/</span>              <span class="arrow">← Keil 编译输出</span>
+│   ├── <span class="file">project.map</span>
+│   ├── <span class="file">project.htm</span>      <span class="arrow">← 可选，提供栈分析</span>
+│   └── ...
+└── <span class="dir">dashboard/</span>           <span class="arrow">← 仪表盘自动生成</span>
+    └── <span class="file">project_dashboard.html</span>
+  </div>
+
+  <h3>第三步：双击运行</h3>
+  <p><strong>双击 <code>STM32_MemoryViz.exe</code></strong>，程序会自动：</p>
+  <ol class="steps">
+    <li><strong>发现文件</strong> — 自动扫描 <code>Output/</code> 文件夹，找到 <code>.map</code> 和 <code>.htm</code> 文件</li>
+    <li><strong>解析数据</strong> — 提取 ROM/RAM 占用、每个函数大小、栈深度等信息</li>
+    <li><strong>生成仪表盘</strong> — 在 <code>dashboard/</code> 文件夹创建自包含的 HTML</li>
+    <li><strong>打开浏览器</strong> — 自动用默认浏览器打开可视化页面</li>
+  </ol>
+
+  <div class="tip">💡 <strong>提示</strong>：如果 Output 文件夹不存在或没有 .map 文件，程序会弹出明确的错误提示，告诉你先编译项目。</div>
+</div>
+
+<!-- ═══════════════════════════════════════ -->
+<!--  DASHBOARD PANELS                       -->
+<!-- ═══════════════════════════════════════ -->
+<div class="section" id="dashboard">
+  <h2>📊 仪表盘面板说明</h2>
+  <p>生成的 HTML 仪表盘包含 <strong>6 个功能面板</strong>，全部在一个网页文件中，双击即可打开：</p>
+
+  <div class="panel-grid">
+    <div class="panel-card">
+      <h4>📦 摘要卡片</h4>
+      <p>顶部四张卡片：ROM 总占用、RAM 总占用、最大栈深度、Flash 使用率。颜色编码：绿色 &lt;50%、黄色 50-80%、红色 &gt;80%。</p>
+    </div>
+    <div class="panel-card">
+      <h4>📊 模块饼图</h4>
+      <p>各源文件模块的 Code+Data 内存占比（环形图）。小于 2% 的模块自动归入"Other"分组。点击图例可切换显示。</p>
+    </div>
+    <div class="panel-card">
+      <h4>🏆 函数柱状图</h4>
+      <p>代码体积最大的 15 个函数，水平柱状图，从大到小排列。快速定位"内存大户"。</p>
+    </div>
+    <div class="panel-card">
+      <h4>📐 内存布局条</h4>
+      <p>Flash 和 RAM 的可视化分区图。显示 .text、.data、.bss、HEAP、STACK 等段分别占了多少空间，空闲空间一目了然。</p>
+    </div>
+    <div class="panel-card">
+      <h4>📋 文件详情表</h4>
+      <p>每个 .o 文件的 Code / RO Data / RW Data / ZI Data 明细表格。支持<strong>点击列头排序</strong>、<strong>搜索过滤</strong>、<strong>分组切换</strong>（全部 / 用户代码 / 标准库）。</p>
+    </div>
+    <div class="panel-card">
+      <h4>🔍 函数详情表</h4>
+      <p>每个函数的名称、大小、地址、所属文件。支持<strong>搜索</strong>和<strong>多维度排序</strong>。大于 500 字节的函数<strong style="color:#ef4444">红色高亮</strong>，大于 200 字节的<strong style="color:#f59e0b">黄色标记</strong>。</p>
+    </div>
+  </div>
+
+  <div class="info">
+    📖 <strong>看懂内存数据</strong>：<br>
+    · <code>Code</code> = 程序代码（存在 Flash 中）<br>
+    · <code>RO Data</code> = 只读数据，如常量字符串、查找表（存在 Flash 中）<br>
+    · <code>RW Data</code> = 已初始化的全局/静态变量（Flash 存初值，启动时复制到 RAM）<br>
+    · <code>ZI Data</code> = 未初始化的全局/静态变量 + 堆 + 栈（只占 RAM，启动时清零）<br>
+    · <code>ROM Total = Code + RO Data + RW Data</code>（实际烧录到 Flash 的大小）<br>
+    · <code>RAM Total = RW Data + ZI Data</code>（运行时占用 RAM 的大小）
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════ -->
+<!--  FILES                                  -->
+<!-- ═══════════════════════════════════════ -->
+<div class="section" id="files">
+  <h2>📁 项目文件说明</h2>
+
+  <div class="tree">
+<span class="dir">visual_stm32memory/</span>
+├── <span class="exe">STM32_MemoryViz.exe</span>          <span class="arrow">← 🌟 主力：双击即用（由 build_exe.bat 生成）</span>
+├── <span class="file">stm32_viz_standalone.py</span>  <span class="arrow">← .exe 的源码（也可用 Python 运行）</span>
+├── <span class="file">build_exe.bat</span>              <span class="arrow">← Windows：双击自动构建 .exe</span>
+├── <span class="file">build_exe.py</span>               <span class="arrow">← Linux/Mac：构建可执行文件</span>
+├── <span class="file">parse_map.py</span>               <span class="arrow">← 原始解析器（CLI + GUI 双模式）</span>
+├── <span class="file">stm32_viz.py</span>               <span class="arrow">← 自动发现启动器（需要 parse_map.py）</span>
+├── <span class="file">run.bat</span> / <span class="file">run.sh</span>          <span class="arrow">← 启动脚本（需要 Python 环境）</span>
+├── <span class="file">README.html</span>                 <span class="arrow">← 📖 本文档</span>
+├── <span class="dir">reference/</span>                   <span class="arrow">← STM32 参考项目（按键输入实验）</span>
+└── <span class="dir">output_html/</span>                 <span class="arrow">← 示例输出</span>
+    └── <span class="file">stm32_memory.html</span>
+  </div>
+
+  <div class="card">
+    <h3>各文件的使用场景</h3>
+    <table style="width:100%; border-collapse:collapse; font-size:.88rem;">
+      <thead>
+        <tr style="text-align:left; border-bottom:2px solid var(--border);">
+          <th style="padding:8px 12px;">你想要……</th>
+          <th style="padding:8px 12px;">用这个</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr style="border-bottom:1px solid var(--border);">
+          <td style="padding:8px 12px;">在 <strong>Windows 上直接使用</strong>（最简单）</td>
+          <td style="padding:8px 12px;"><code>STM32_MemoryViz.exe</code></td>
+        </tr>
+        <tr style="border-bottom:1px solid var(--border);">
+          <td style="padding:8px 12px;">用 <strong>Python 源码运行</strong></td>
+          <td style="padding:8px 12px;"><code>python stm32_viz_standalone.py</code></td>
+        </tr>
+        <tr style="border-bottom:1px solid var(--border);">
+          <td style="padding:8px 12px;"><strong>重新构建 .exe</strong></td>
+          <td style="padding:8px 12px;">双击 <code>build_exe.bat</code>（Win）或 <code>python build_exe.py</code></td>
+        </tr>
+        <tr style="border-bottom:1px solid var(--border);">
+          <td style="padding:8px 12px;">命令行直接指定文件（高级）</td>
+          <td style="padding:8px 12px;"><code>python parse_map.py project.map --htm project.htm</code></td>
+        </tr>
+        <tr>
+          <td style="padding:8px 12px;">在不同 STM32 项目间<strong>复用</strong></td>
+          <td style="padding:8px 12px;">复制 <code>STM32_MemoryViz.exe</code> 到新项目的 Output 旁边</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════ -->
+<!--  BUILD                                  -->
+<!-- ═══════════════════════════════════════ -->
+<div class="section" id="build">
+  <h2>🔨 构建自己的 .exe</h2>
+
+  <p>如果你修改了源码，或者需要在没有安装 Python 的电脑上分发，可以重新构建 .exe：</p>
+
+  <h3>Windows</h3>
+  <ol class="steps">
+    <li><strong>安装 Python 3</strong> — 从 <a href="https://www.python.org/downloads/" target="_blank">python.org</a> 下载，安装时<strong>勾选 "Add Python to PATH"</strong></li>
+    <li><strong>双击 <code>build_exe.bat</code></strong> — 自动安装 PyInstaller 并构建</li>
+    <li><strong>等待 1-2 分钟</strong> — 构建完成后，在 <code>dist/</code> 文件夹中找到 <code>STM32_MemoryViz.exe</code></li>
+  </ol>
+
+  <h3>Linux / macOS</h3>
+  <pre><span class="cmt"># 安装 PyInstaller</span>
+python3 -m pip install pyinstaller
+
+<span class="cmt"># 构建</span>
+python3 build_exe.py
+
+<span class="cmt"># 输出: dist/STM32_MemoryViz</span></pre>
+
+  <h3>手动构建（命令行）</h3>
+  <pre>pyinstaller --onefile --windowed --name "STM32_MemoryViz" stm32_viz_standalone.py</pre>
+
+  <div class="info">
+    📦 <strong>关于 .exe 大小</strong>：独立 .exe 约为 8-15 MB，因为它内嵌了 Python 解释器和所有依赖。这是 PyInstaller 的正常行为，不需要目标电脑安装 Python。
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════ -->
+<!--  FAQ                                    -->
+<!-- ═══════════════════════════════════════ -->
+<div class="section" id="faq">
+  <h2>❓ 常见问题</h2>
+
+  <div class="card">
+    <h3>Q: 双击 .exe 后提示"找不到 Output 文件夹"？</h3>
+    <p><strong>A:</strong> 确保 <code>STM32_MemoryViz.exe</code> 和 <code>Output</code> 文件夹在同一个目录下。结构应该是：</p>
+    <pre>项目根目录/
+├── STM32_MemoryViz.exe
+└── Output/
+    └── project.map</pre>
+  </div>
+
+  <div class="card">
+    <h3>Q: 提示"没有找到 .map 文件"？</h3>
+    <p><strong>A:</strong> 你的项目还没有编译，或者编译器没有生成 .map 文件。</p>
+    <p>· <strong>Keil MDK</strong>：Project → Options for Target → Listing → 勾选 "Linker Listing" → 确认 ".map" 已勾选</p>
+    <p>· <strong>IAR</strong>：Project → Options → Linker → List → 勾选 "Generate linker map file"</p>
+    <p>· <strong>ARM GCC</strong>：在链接参数中添加 <code>-Wl,-Map=output.map</code></p>
+  </div>
+
+  <div class="card">
+    <h3>Q: 仪表盘网页打开后图表不显示？</h3>
+    <p><strong>A:</strong> Chart.js 通过 CDN 加载，首次打开需要<strong>联网</strong>。如果电脑无法上网，图表区域会是空白的。表格和内存布局条仍然可以正常使用。</p>
+  </div>
+
+  <div class="card">
+    <h3>Q: 生成后浏览器没有自动打开？</h3>
+    <p><strong>A:</strong> 可能系统没有设置默认浏览器。仪表盘 HTML 文件已经保存在 <code>dashboard/</code> 文件夹中，手动双击打开即可。</p>
+  </div>
+
+  <div class="card">
+    <h3>Q: 杀毒软件报毒？</h3>
+    <p><strong>A:</strong> PyInstaller 打包的 .exe 偶尔会被误报。这是误报，源码完全公开，你可以查看 <code>stm32_viz_standalone.py</code>。在杀毒软件中添加信任即可。</p>
+  </div>
+
+  <div class="card">
+    <h3>Q: 可以在不同项目间复用吗？</h3>
+    <p><strong>A:</strong> 可以！<code>STM32_MemoryViz.exe</code> 是通用工具，不绑定特定项目。把它复制到任何 STM32 项目的 Output 旁边，双击即可生成该项目的内存分析。</p>
+  </div>
+
+  <div class="card">
+    <h3>Q: 支持哪些芯片？</h3>
+    <p><strong>A:</strong> 支持所有 STM32 系列（F0/F1/F2/F3/F4/F7/G0/G4/H7/L0/L1/L4/L5/WB/WL 等），以及任何使用 ARM Linker 格式 .map 文件的 MCU（NXP、TI、GD32 等）。程序会自动检测 Flash/RAM 大小。</p>
+  </div>
+
+  <div class="card">
+    <h3>Q: 网页数据能离线分享吗？</h3>
+    <p><strong>A:</strong> 可以。生成的 HTML 文件是<strong>完全自包含</strong>的（数据内嵌在文件中），直接发送给别人即可。对方双击打开就能看到完整仪表盘（需要联网加载 Chart.js 图表库）。</p>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════ -->
+<!--  FOOTER                                 -->
+<!-- ═══════════════════════════════════════ -->
+<footer>
+  <p>STM32 Memory Visualizer · 基于 ARM Linker .map 文件 · Chart.js 可视化</p>
+  <p style="margin-top:4px;">兼容 Keil MDK · IAR EWARM · ARM GCC · 全系列 STM32</p>
+</footer>
+
+</body>
+</html>

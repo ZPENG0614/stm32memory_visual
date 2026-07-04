@@ -1,0 +1,3322 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>STM32 Memory Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js">
+</script>
+<style>
+/* ===== Reset & Base ===== */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #f0f2f5;
+  --card-bg: #ffffff;
+  --text: #1a1a2e;
+  --text-secondary: #6b7280;
+  --accent: #002052;
+  --accent-light: #e8edf5;
+  --green: #10b981;
+  --yellow: #f59e0b;
+  --red: #ef4444;
+  --blue: #3b82f6;
+  --border: #e5e7eb;
+  --shadow: 0 1px 3px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.06);
+  --shadow-lg: 0 4px 6px rgba(0,0,0,.07), 0 2px 4px rgba(0,0,0,.06);
+  --radius: 10px;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, "Noto Sans SC", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.6;
+  min-height: 100vh;
+}
+
+/* ===== Header ===== */
+.header {
+  background: linear-gradient(135deg, #002052 0%, #003380 100%);
+  color: #fff;
+  padding: 24px 32px;
+  text-align: center;
+}
+.header h1 { font-size: 1.6rem; font-weight: 700; margin-bottom: 4px; }
+.header .subtitle { font-size: .88rem; opacity: .8; }
+
+/* ===== Container ===== */
+.container { max-width: 1280px; margin: 0 auto; padding: 20px 24px; }
+
+/* ===== Summary Cards ===== */
+.summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px; margin-bottom: 24px; }
+.summary .card {
+  background: var(--card-bg); border-radius: var(--radius);
+  padding: 20px 24px; box-shadow: var(--shadow);
+  display: flex; flex-direction: column; align-items: center;
+  transition: transform .15s, box-shadow .15s;
+}
+.summary .card:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg); }
+.card .label { font-size: .82rem; color: var(--text-secondary);
+  text-transform: uppercase; letter-spacing: .5px; margin-bottom: 4px; }
+.card .value { font-size: 1.8rem; font-weight: 700; color: var(--accent); }
+.card .pct { font-size: .82rem; margin-top: 4px; }
+.card .pct.green { color: var(--green); }
+.card .pct.yellow { color: var(--yellow); }
+.card .pct.red { color: var(--red); }
+
+/* tooltip for stack chain */
+.has-tooltip { cursor: help; border-bottom: 1px dashed var(--text-secondary); }
+.has-tooltip:hover .tooltip-text { display: block; }
+.tooltip-text {
+  display: none; position: absolute; background: #1f2937; color: #fff;
+  padding: 8px 12px; border-radius: 6px; font-size: .78rem; max-width: 420px;
+  white-space: normal; line-height: 1.5; z-index: 100;
+  margin-top: 4px; word-break: break-all;
+}
+
+/* ===== Chart Row ===== */
+.charts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
+.charts .chart-card {
+  background: var(--card-bg); border-radius: var(--radius);
+  padding: 20px; box-shadow: var(--shadow);
+}
+.charts .chart-card h3 { font-size: .95rem; margin-bottom: 12px; color: var(--accent); }
+.charts .chart-wrap { position: relative; width: 100%; }
+.charts .chart-wrap canvas { max-height: 350px; }
+
+/* ===== Memory Bars ===== */
+.membar-section { margin-bottom: 24px; }
+.membar-card {
+  background: var(--card-bg); border-radius: var(--radius);
+  padding: 20px; box-shadow: var(--shadow);
+}
+.membar-card h3 { font-size: .95rem; margin-bottom: 16px; color: var(--accent); }
+.memory-bar { margin-bottom: 20px; }
+.memory-bar .bar-label { display: flex; justify-content: space-between;
+  font-size: .82rem; margin-bottom: 6px; }
+.memory-bar .bar-label .used { font-weight: 600; }
+.memory-bar .bar-track {
+  height: 28px; background: #f3f4f6; border-radius: 6px; overflow: hidden;
+  display: flex; position: relative;
+}
+.memory-bar .bar-segment { height: 100%; transition: width .3s; position: relative; }
+.memory-bar .bar-segment:hover { filter: brightness(.9); }
+.bar-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
+.bar-legend span { display: flex; align-items: center; gap: 4px; font-size: .75rem; }
+.bar-legend .swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+
+/* ===== Tables ===== */
+.table-section { margin-bottom: 24px; }
+.table-card {
+  background: var(--card-bg); border-radius: var(--radius);
+  padding: 20px; box-shadow: var(--shadow); overflow: hidden;
+}
+.table-card h3 { font-size: .95rem; margin-bottom: 12px; color: var(--accent); }
+.table-toolbar { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.table-toolbar input {
+  flex: 1; min-width: 200px; padding: 8px 12px; border: 1px solid var(--border);
+  border-radius: 6px; font-size: .85rem; outline: none;
+}
+.table-toolbar input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-light); }
+.table-toolbar select, .table-toolbar button {
+  padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px;
+  font-size: .85rem; background: #fff; cursor: pointer;
+}
+
+table { width: 100%; border-collapse: collapse; font-size: .84rem; }
+th { background: #f9fafb; padding: 10px 12px; text-align: left; font-weight: 600;
+  color: var(--text-secondary); border-bottom: 2px solid var(--border);
+  cursor: pointer; user-select: none; white-space: nowrap; }
+th:hover { color: var(--accent); }
+th .sort-arrow { font-size: .7rem; margin-left: 4px; }
+th.num { text-align: right; }
+td { padding: 8px 12px; border-bottom: 1px solid var(--border); }
+tr:hover td { background: #f9fafb; }
+td.num { text-align: right; font-variant-numeric: tabular-nums; }
+td.mono { font-family: "SF Mono", "Fira Code", "Consolas", monospace; font-size: .8rem; }
+.size-bar { display: inline-block; height: 6px; border-radius: 3px;
+  background: var(--accent-light); vertical-align: middle; margin-left: 8px; }
+.size-bar .fill { height: 100%; border-radius: 3px; background: var(--accent); }
+
+.group-toggle { margin-bottom: 8px; }
+.group-toggle button {
+  padding: 6px 14px; border: 1px solid var(--border); border-radius: 20px;
+  font-size: .8rem; cursor: pointer; background: #fff; margin-right: 4px;
+  transition: all .15s;
+}
+.group-toggle button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+.fn-big { color: var(--red); font-weight: 600; }
+.fn-med  { color: var(--yellow); font-weight: 600; }
+
+/* ===== Footer ===== */
+.footer { text-align: center; padding: 24px; color: var(--text-secondary);
+  font-size: .78rem; }
+
+/* ===== Responsive ===== */
+@media (max-width: 768px) {
+  .charts { grid-template-columns: 1fr; }
+  .summary { grid-template-columns: repeat(2, 1fr); }
+  .header h1 { font-size: 1.3rem; }
+  table { font-size: .76rem; }
+  th, td { padding: 6px 8px; }
+}
+
+@media print {
+  body { background: #fff; }
+  .header { background: var(--accent) !important; -webkit-print-color-adjust: exact; }
+}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>🎯 STM32 Memory Dashboard</h1>
+  <div class="subtitle">
+    Project: <span id="project-name"></span> ·
+    MCU: STM32F103ZE ·
+    Flash: <span id="flash-kb"></span>KB ·
+    RAM: <span id="ram-kb"></span>KB
+  </div>
+</div>
+
+<div class="container">
+
+  <!-- Summary Cards -->
+  <div class="summary">
+    <div class="card">
+      <span class="label">📦 ROM 总占用</span>
+      <span class="value" id="card-rom"></span>
+      <span class="pct" id="card-rom-pct"></span>
+    </div>
+    <div class="card">
+      <span class="label">💾 RAM 总占用</span>
+      <span class="value" id="card-ram"></span>
+      <span class="pct" id="card-ram-pct"></span>
+    </div>
+    <div class="card" style="position:relative">
+      <span class="label">📚 最大栈深度</span>
+      <span class="value" id="card-stack"></span>
+      <span class="pct has-tooltip" style="font-size:.75rem;margin-top:4px">
+        查看调用链
+        <span class="tooltip-text" id="stack-chain"></span>
+      </span>
+    </div>
+    <div class="card">
+      <span class="label">⚡ Flash 使用率</span>
+      <span class="value" id="card-flash-pct"></span>
+      <span class="pct" id="card-flash-bar"></span>
+    </div>
+  </div>
+
+  <!-- Charts Row -->
+  <div class="charts">
+    <div class="chart-card">
+      <h3>📊 各模块内存占比</h3>
+      <div class="chart-wrap"><canvas id="pieChart"></canvas></div>
+    </div>
+    <div class="chart-card">
+      <h3>🏆 函数代码大小 Top 15</h3>
+      <div class="chart-wrap"><canvas id="barChart"></canvas></div>
+    </div>
+  </div>
+
+  <!-- Memory Map Visualization -->
+  <div class="membar-section">
+    <div class="membar-card">
+      <h3>📐 内存布局可视化</h3>
+      <div id="flash-bar" class="memory-bar"></div>
+      <div id="ram-bar" class="memory-bar"></div>
+    </div>
+  </div>
+
+  <!-- File Details Table -->
+  <div class="table-section">
+    <div class="table-card">
+      <h3>📋 文件内存详情</h3>
+      <div class="group-toggle" id="group-btns"></div>
+      <div class="table-toolbar">
+        <input type="text" id="file-search" placeholder="🔍 搜索文件名...">
+      </div>
+      <div style="overflow-x:auto"><table id="file-table"></table></div>
+    </div>
+  </div>
+
+  <!-- Function Details Table -->
+  <div class="table-section">
+    <div class="table-card">
+      <h3>🔍 函数大小详情 <span style="font-weight:400;font-size:.8rem;color:var(--text-secondary)" id="fn-count"></span></h3>
+      <div class="table-toolbar">
+        <input type="text" id="fn-search" placeholder="🔍 搜索函数名...">
+        <select id="fn-sort">
+          <option value="size-desc">按大小 ↓</option>
+          <option value="size-asc">按大小 ↑</option>
+          <option value="name">按名称</option>
+          <option value="file">按文件</option>
+        </select>
+      </div>
+      <div style="overflow-x:auto"><table id="fn-table"></table></div>
+    </div>
+  </div>
+
+  <div class="footer">
+    Generated by STM32 Memory Map Visualizer · Chart.js · All data from ARM Linker .map
+  </div>
+
+</div>
+
+<!-- ===== Inline Data (injected by Python) ===== -->
+<script>
+const DATA = {
+  "totals": {
+    "total_ro": 6148,
+    "total_rw": 1928,
+    "total_rom": 6176,
+    "flash_max": 524288,
+    "ram_max": 65536,
+    "flash_max_kb": 512,
+    "ram_max_kb": 64,
+    "total_ro_kb": 6.0,
+    "total_rw_kb": 1.88,
+    "total_rom_kb": 6.03
+  },
+  "files": [
+    {
+      "object": "stm32f1xx_hal_rcc.o",
+      "code": 1708,
+      "code_inc_data": 84,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 5136,
+      "total": 1708,
+      "group": "user"
+    },
+    {
+      "object": "stm32f1xx_hal_gpio.o",
+      "code": 880,
+      "code_inc_data": 40,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 4700,
+      "total": 880,
+      "group": "user"
+    },
+    {
+      "object": "stm32f1xx_hal_uart.o",
+      "code": 796,
+      "code_inc_data": 6,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 7887,
+      "total": 796,
+      "group": "user"
+    },
+    {
+      "object": "stm32f1xx_hal_dma.o",
+      "code": 424,
+      "code_inc_data": 10,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 1535,
+      "total": 424,
+      "group": "user"
+    },
+    {
+      "object": "key.o",
+      "code": 344,
+      "code_inc_data": 24,
+      "ro_data": 0,
+      "rw_data": 1,
+      "zi_data": 0,
+      "debug": 2090,
+      "total": 345,
+      "group": "user"
+    },
+    {
+      "object": "stm32f1xx_hal_cortex.o",
+      "code": 272,
+      "code_inc_data": 22,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 29670,
+      "total": 272,
+      "group": "user"
+    },
+    {
+      "object": "usart.o",
+      "code": 176,
+      "code_inc_data": 28,
+      "ro_data": 0,
+      "rw_data": 7,
+      "zi_data": 264,
+      "debug": 4357,
+      "total": 447,
+      "group": "user"
+    },
+    {
+      "object": "stm32f1xx_hal.o",
+      "code": 154,
+      "code_inc_data": 32,
+      "ro_data": 0,
+      "rw_data": 9,
+      "zi_data": 0,
+      "debug": 7559,
+      "total": 163,
+      "group": "user"
+    },
+    {
+      "object": "led.o",
+      "code": 144,
+      "code_inc_data": 12,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 1199,
+      "total": 144,
+      "group": "user"
+    },
+    {
+      "object": "main.o",
+      "code": 144,
+      "code_inc_data": 10,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 454039,
+      "total": 144,
+      "group": "user"
+    },
+    {
+      "object": "delay.o",
+      "code": 102,
+      "code_inc_data": 10,
+      "ro_data": 0,
+      "rw_data": 4,
+      "zi_data": 0,
+      "debug": 2427,
+      "total": 106,
+      "group": "user"
+    },
+    {
+      "object": "sys.o",
+      "code": 102,
+      "code_inc_data": 0,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 859,
+      "total": 102,
+      "group": "user"
+    },
+    {
+      "object": "beep.o",
+      "code": 88,
+      "code_inc_data": 10,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 1160,
+      "total": 88,
+      "group": "user"
+    },
+    {
+      "object": "startup_stm32f103xe.o",
+      "code": 64,
+      "code_inc_data": 26,
+      "ro_data": 304,
+      "rw_data": 0,
+      "zi_data": 1536,
+      "debug": 1028,
+      "total": 1904,
+      "group": "user"
+    },
+    {
+      "object": "stm32f1xx_it.o",
+      "code": 32,
+      "code_inc_data": 0,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 5202,
+      "total": 32,
+      "group": "user"
+    },
+    {
+      "object": "system_stm32f1xx.o",
+      "code": 2,
+      "code_inc_data": 0,
+      "ro_data": 24,
+      "rw_data": 4,
+      "zi_data": 0,
+      "debug": 1775,
+      "total": 30,
+      "group": "user"
+    },
+    {
+      "object": "rt_memclr_w.o",
+      "code": 78,
+      "code_inc_data": 0,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 80,
+      "total": 78,
+      "group": "library"
+    },
+    {
+      "object": "sys_stackheap_outer.o",
+      "code": 74,
+      "code_inc_data": 0,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 80,
+      "total": 74,
+      "group": "library"
+    },
+    {
+      "object": "__scatter.o",
+      "code": 52,
+      "code_inc_data": 8,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 0,
+      "total": 52,
+      "group": "library"
+    },
+    {
+      "object": "__scatter_zi.o",
+      "code": 28,
+      "code_inc_data": 0,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 0,
+      "total": 28,
+      "group": "library"
+    },
+    {
+      "object": "__scatter_copy.o",
+      "code": 26,
+      "code_inc_data": 0,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 0,
+      "total": 26,
+      "group": "library"
+    },
+    {
+      "object": "exit.o",
+      "code": 18,
+      "code_inc_data": 0,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 80,
+      "total": 18,
+      "group": "library"
+    },
+    {
+      "object": "__rtentry2.o",
+      "code": 12,
+      "code_inc_data": 0,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 0,
+      "total": 12,
+      "group": "library"
+    },
+    {
+      "object": "rtexit2.o",
+      "code": 10,
+      "code_inc_data": 0,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 0,
+      "total": 10,
+      "group": "library"
+    },
+    {
+      "object": "__main.o",
+      "code": 8,
+      "code_inc_data": 0,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 68,
+      "total": 8,
+      "group": "library"
+    },
+    {
+      "object": "libspace.o",
+      "code": 8,
+      "code_inc_data": 4,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 96,
+      "debug": 68,
+      "total": 104,
+      "group": "library"
+    },
+    {
+      "object": "__rtentry4.o",
+      "code": 6,
+      "code_inc_data": 0,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 0,
+      "total": 6,
+      "group": "library"
+    },
+    {
+      "object": "heapauxi.o",
+      "code": 6,
+      "code_inc_data": 0,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 152,
+      "total": 6,
+      "group": "library"
+    },
+    {
+      "object": "libinit.o",
+      "code": 2,
+      "code_inc_data": 0,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 0,
+      "total": 2,
+      "group": "library"
+    },
+    {
+      "object": "libinit2.o",
+      "code": 2,
+      "code_inc_data": 0,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 0,
+      "total": 2,
+      "group": "library"
+    },
+    {
+      "object": "libshutdown.o",
+      "code": 2,
+      "code_inc_data": 0,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 0,
+      "total": 2,
+      "group": "library"
+    },
+    {
+      "object": "libshutdown2.o",
+      "code": 2,
+      "code_inc_data": 0,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 0,
+      "total": 2,
+      "group": "library"
+    },
+    {
+      "object": "rtexit.o",
+      "code": 2,
+      "code_inc_data": 0,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 0,
+      "total": 2,
+      "group": "library"
+    },
+    {
+      "object": "use_no_semi.o",
+      "code": 2,
+      "code_inc_data": 0,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 68,
+      "total": 2,
+      "group": "library"
+    },
+    {
+      "object": "use_no_semi_2.o",
+      "code": 2,
+      "code_inc_data": 0,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 68,
+      "total": 2,
+      "group": "library"
+    },
+    {
+      "object": "__rtentry.o",
+      "code": 0,
+      "code_inc_data": 0,
+      "ro_data": 0,
+      "rw_data": 0,
+      "zi_data": 0,
+      "debug": 0,
+      "total": 0,
+      "group": "library"
+    }
+  ],
+  "functions": [
+    {
+      "name": "HAL_RCC_OscConfig",
+      "addr": "0x08000b49",
+      "size": 1114,
+      "object": "stm32f1xx_hal_rcc.o"
+    },
+    {
+      "name": "HAL_GPIO_Init",
+      "addr": "0x08000479",
+      "size": 792,
+      "object": "stm32f1xx_hal_gpio.o"
+    },
+    {
+      "name": "HAL_DMA_Abort_IT",
+      "addr": "0x080002d1",
+      "size": 414,
+      "object": "stm32f1xx_hal_dma.o"
+    },
+    {
+      "name": "HAL_RCC_ClockConfig",
+      "addr": "0x08000929",
+      "size": 376,
+      "object": "stm32f1xx_hal_rcc.o"
+    },
+    {
+      "name": "HAL_UART_IRQHandler",
+      "addr": "0x08000fe5",
+      "size": 334,
+      "object": "stm32f1xx_hal_uart.o"
+    },
+    {
+      "name": "key_init",
+      "addr": "0x080014ed",
+      "size": 172,
+      "object": "key.o"
+    },
+    {
+      "name": "key_scan",
+      "addr": "0x080015a5",
+      "size": 148,
+      "object": "key.o"
+    },
+    {
+      "name": "HAL_UART_RxCpltCallback",
+      "addr": "0x080011a9",
+      "size": 134,
+      "object": "usart.o"
+    },
+    {
+      "name": "main",
+      "addr": "0x080016d5",
+      "size": 134,
+      "object": "main.o"
+    },
+    {
+      "name": "led_init",
+      "addr": "0x08001645",
+      "size": 132,
+      "object": "led.o"
+    },
+    {
+      "name": "HAL_NVIC_SetPriority",
+      "addr": "0x08000883",
+      "size": 124,
+      "object": "stm32f1xx_hal_cortex.o"
+    },
+    {
+      "name": "HAL_RCC_GetSysClockFreq",
+      "addr": "0x08000ab5",
+      "size": 116,
+      "object": "stm32f1xx_hal_rcc.o"
+    },
+    {
+      "name": "HAL_UART_Receive_IT",
+      "addr": "0x08001139",
+      "size": 112,
+      "object": "stm32f1xx_hal_uart.o"
+    },
+    {
+      "name": "sys_stm32_clock_init",
+      "addr": "0x08001765",
+      "size": 102,
+      "object": "sys.o"
+    },
+    {
+      "name": "__rt_memclr_w",
+      "addr": "0x0800020f",
+      "size": 78,
+      "object": "rt_memclr_w.o"
+    },
+    {
+      "name": "beep_init",
+      "addr": "0x0800142d",
+      "size": 78,
+      "object": "beep.o"
+    },
+    {
+      "name": "__user_setup_stackheap",
+      "addr": "0x08000265",
+      "size": 74,
+      "object": "sys_stackheap_outer.o"
+    },
+    {
+      "name": "delay_us",
+      "addr": "0x080014a5",
+      "size": 68,
+      "object": "delay.o"
+    },
+    {
+      "name": "HAL_InitTick",
+      "addr": "0x08000835",
+      "size": 64,
+      "object": "stm32f1xx_hal.o"
+    },
+    {
+      "name": "HAL_SYSTICK_Config",
+      "addr": "0x08000fad",
+      "size": 52,
+      "object": "stm32f1xx_hal_cortex.o"
+    },
+    {
+      "name": "__scatterload_rt2",
+      "addr": "0x08000139",
+      "size": 44,
+      "object": "__scatter.o"
+    },
+    {
+      "name": "HAL_Init",
+      "addr": "0x0800080d",
+      "size": 34,
+      "object": "stm32f1xx_hal.o"
+    },
+    {
+      "name": "HAL_NVIC_SetPriorityGrouping",
+      "addr": "0x08000901",
+      "size": 32,
+      "object": "stm32f1xx_hal_cortex.o"
+    },
+    {
+      "name": "__scatterload_zeroinit",
+      "addr": "0x08000189",
+      "size": 28,
+      "object": "__scatter_zi.o"
+    },
+    {
+      "name": "__scatterload_copy",
+      "addr": "0x0800016d",
+      "size": 26,
+      "object": "__scatter_copy.o"
+    },
+    {
+      "name": "HAL_GPIO_TogglePin",
+      "addr": "0x080007c9",
+      "size": 20,
+      "object": "stm32f1xx_hal_gpio.o"
+    },
+    {
+      "name": "exit",
+      "addr": "0x080002af",
+      "size": 18,
+      "object": "exit.o"
+    },
+    {
+      "name": "delay_ms",
+      "addr": "0x08001491",
+      "size": 18,
+      "object": "delay.o"
+    },
+    {
+      "name": "HAL_GPIO_ReadPin",
+      "addr": "0x080007b9",
+      "size": 16,
+      "object": "stm32f1xx_hal_gpio.o"
+    },
+    {
+      "name": "HAL_IncTick",
+      "addr": "0x080007f5",
+      "size": 16,
+      "object": "stm32f1xx_hal.o"
+    },
+    {
+      "name": "HAL_GPIO_WritePin",
+      "addr": "0x080007dd",
+      "size": 12,
+      "object": "stm32f1xx_hal_gpio.o"
+    },
+    {
+      "name": "USART1_IRQHandler",
+      "addr": "0x080013dd",
+      "size": 10,
+      "object": "usart.o"
+    },
+    {
+      "name": "__main",
+      "addr": "0x08000131",
+      "size": 8,
+      "object": "__main.o"
+    },
+    {
+      "name": "Reset_Handler",
+      "addr": "0x080001cd",
+      "size": 8,
+      "object": "startup_stm32f103xe.o"
+    },
+    {
+      "name": "__user_libspace",
+      "addr": "0x080002c1",
+      "size": 8,
+      "object": "libspace.o"
+    },
+    {
+      "name": "SysTick_Handler",
+      "addr": "0x0800127f",
+      "size": 8,
+      "object": "stm32f1xx_it.o"
+    },
+    {
+      "name": "HAL_GetTick",
+      "addr": "0x080007e9",
+      "size": 6,
+      "object": "stm32f1xx_hal.o"
+    },
+    {
+      "name": "delay_init",
+      "addr": "0x08001485",
+      "size": 6,
+      "object": "delay.o"
+    },
+    {
+      "name": "BusFault_Handler",
+      "addr": "0x080002c9",
+      "size": 4,
+      "object": "stm32f1xx_it.o"
+    },
+    {
+      "name": "HardFault_Handler",
+      "addr": "0x08001247",
+      "size": 4,
+      "object": "stm32f1xx_it.o"
+    },
+    {
+      "name": "MemManage_Handler",
+      "addr": "0x0800124b",
+      "size": 4,
+      "object": "stm32f1xx_it.o"
+    },
+    {
+      "name": "UsageFault_Handler",
+      "addr": "0x080013ed",
+      "size": 4,
+      "object": "stm32f1xx_it.o"
+    },
+    {
+      "name": "_sys_exit",
+      "addr": "0x08001429",
+      "size": 4,
+      "object": "usart.o"
+    },
+    {
+      "name": "__use_no_semihosting",
+      "addr": "0x0800020d",
+      "size": 2,
+      "object": "use_no_semi_2.o"
+    },
+    {
+      "name": "__use_two_region_memory",
+      "addr": "0x0800025d",
+      "size": 2,
+      "object": "heapauxi.o"
+    },
+    {
+      "name": "__rt_heap_escrow$2region",
+      "addr": "0x0800025f",
+      "size": 2,
+      "object": "heapauxi.o"
+    },
+    {
+      "name": "__rt_heap_expand$2region",
+      "addr": "0x08000261",
+      "size": 2,
+      "object": "heapauxi.o"
+    },
+    {
+      "name": "__use_no_semihosting_swi",
+      "addr": "0x08000263",
+      "size": 2,
+      "object": "use_no_semi.o"
+    },
+    {
+      "name": "DebugMon_Handler",
+      "addr": "0x080002cd",
+      "size": 2,
+      "object": "stm32f1xx_it.o"
+    },
+    {
+      "name": "HAL_MspInit",
+      "addr": "0x08000881",
+      "size": 2,
+      "object": "stm32f1xx_hal.o"
+    },
+    {
+      "name": "HAL_UART_ErrorCallback",
+      "addr": "0x08000fe1",
+      "size": 2,
+      "object": "stm32f1xx_hal_uart.o"
+    },
+    {
+      "name": "HAL_UART_TxCpltCallback",
+      "addr": "0x08001245",
+      "size": 2,
+      "object": "stm32f1xx_hal_uart.o"
+    },
+    {
+      "name": "NMI_Handler",
+      "addr": "0x0800124f",
+      "size": 2,
+      "object": "stm32f1xx_it.o"
+    },
+    {
+      "name": "PendSV_Handler",
+      "addr": "0x08001251",
+      "size": 2,
+      "object": "stm32f1xx_it.o"
+    },
+    {
+      "name": "SVC_Handler",
+      "addr": "0x0800127d",
+      "size": 2,
+      "object": "stm32f1xx_it.o"
+    },
+    {
+      "name": "SystemInit",
+      "addr": "0x08001287",
+      "size": 2,
+      "object": "system_stm32f1xx.o"
+    }
+  ],
+  "memory_map": {
+    "flash_region": {
+      "name": "ER_IROM1",
+      "base": "0x08000000",
+      "size": "0x00001804",
+      "max": "0x00080000",
+      "base_int": 134217728,
+      "size_int": 6148,
+      "max_int": 524288,
+      "sections": [
+        {
+          "addr": "0x08000000",
+          "load_addr": "0x08000000",
+          "size": "0x00000130",
+          "size_int": 304,
+          "type": "Data",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x080001cc",
+          "load_addr": "0x080001cc",
+          "size": "0x00000040",
+          "size_int": 64,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x080002c8",
+          "load_addr": "0x080002c8",
+          "size": "0x00000004",
+          "size_int": 4,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x080002cc",
+          "load_addr": "0x080002cc",
+          "size": "0x00000002",
+          "size_int": 2,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x080002d0",
+          "load_addr": "0x080002d0",
+          "size": "0x000001a8",
+          "size_int": 424,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x08000478",
+          "load_addr": "0x08000478",
+          "size": "0x00000340",
+          "size_int": 832,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x080007b8",
+          "load_addr": "0x080007b8",
+          "size": "0x00000010",
+          "size_int": 16,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x080007c8",
+          "load_addr": "0x080007c8",
+          "size": "0x00000014",
+          "size_int": 20,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x080007dc",
+          "load_addr": "0x080007dc",
+          "size": "0x0000000c",
+          "size_int": 12,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x080007e8",
+          "load_addr": "0x080007e8",
+          "size": "0x0000000c",
+          "size_int": 12,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x080007f4",
+          "load_addr": "0x080007f4",
+          "size": "0x00000018",
+          "size_int": 24,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x0800080c",
+          "load_addr": "0x0800080c",
+          "size": "0x00000028",
+          "size_int": 40,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x08000834",
+          "load_addr": "0x08000834",
+          "size": "0x0000004c",
+          "size_int": 76,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x08000880",
+          "load_addr": "0x08000880",
+          "size": "0x00000002",
+          "size_int": 2,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x08000882",
+          "load_addr": "0x08000882",
+          "size": "0x0000007c",
+          "size_int": 124,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x08000900",
+          "load_addr": "0x08000900",
+          "size": "0x00000028",
+          "size_int": 40,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x08000928",
+          "load_addr": "0x08000928",
+          "size": "0x0000018c",
+          "size_int": 396,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x08000ab4",
+          "load_addr": "0x08000ab4",
+          "size": "0x00000094",
+          "size_int": 148,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x08000b48",
+          "load_addr": "0x08000b48",
+          "size": "0x00000464",
+          "size_int": 1124,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x08000fac",
+          "load_addr": "0x08000fac",
+          "size": "0x00000034",
+          "size_int": 52,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x08000fe0",
+          "load_addr": "0x08000fe0",
+          "size": "0x00000002",
+          "size_int": 2,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x08000fe4",
+          "load_addr": "0x08000fe4",
+          "size": "0x00000154",
+          "size_int": 340,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x08001138",
+          "load_addr": "0x08001138",
+          "size": "0x00000070",
+          "size_int": 112,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x080011a8",
+          "load_addr": "0x080011a8",
+          "size": "0x0000009c",
+          "size_int": 156,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x08001244",
+          "load_addr": "0x08001244",
+          "size": "0x00000002",
+          "size_int": 2,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x08001246",
+          "load_addr": "0x08001246",
+          "size": "0x00000004",
+          "size_int": 4,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x0800124a",
+          "load_addr": "0x0800124a",
+          "size": "0x00000004",
+          "size_int": 4,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x0800124e",
+          "load_addr": "0x0800124e",
+          "size": "0x00000002",
+          "size_int": 2,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x08001250",
+          "load_addr": "0x08001250",
+          "size": "0x00000002",
+          "size_int": 2,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x08001254",
+          "load_addr": "0x08001254",
+          "size": "0x00000028",
+          "size_int": 40,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x0800127c",
+          "load_addr": "0x0800127c",
+          "size": "0x00000002",
+          "size_int": 2,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x0800127e",
+          "load_addr": "0x0800127e",
+          "size": "0x00000008",
+          "size_int": 8,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x08001286",
+          "load_addr": "0x08001286",
+          "size": "0x00000002",
+          "size_int": 2,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x08001288",
+          "load_addr": "0x08001288",
+          "size": "0x00000014",
+          "size_int": 20,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x0800129c",
+          "load_addr": "0x0800129c",
+          "size": "0x00000020",
+          "size_int": 32,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x080012bc",
+          "load_addr": "0x080012bc",
+          "size": "0x00000020",
+          "size_int": 32,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x080012dc",
+          "load_addr": "0x080012dc",
+          "size": "0x000000a0",
+          "size_int": 160,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x0800137c",
+          "load_addr": "0x0800137c",
+          "size": "0x00000060",
+          "size_int": 96,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x080013dc",
+          "load_addr": "0x080013dc",
+          "size": "0x00000010",
+          "size_int": 16,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x080013ec",
+          "load_addr": "0x080013ec",
+          "size": "0x00000004",
+          "size_int": 4,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x080013f0",
+          "load_addr": "0x080013f0",
+          "size": "0x00000010",
+          "size_int": 16,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x08001400",
+          "load_addr": "0x08001400",
+          "size": "0x00000028",
+          "size_int": 40,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x08001428",
+          "load_addr": "0x08001428",
+          "size": "0x00000004",
+          "size_int": 4,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x0800142c",
+          "load_addr": "0x0800142c",
+          "size": "0x00000058",
+          "size_int": 88,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x08001484",
+          "load_addr": "0x08001484",
+          "size": "0x0000000c",
+          "size_int": 12,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x08001490",
+          "load_addr": "0x08001490",
+          "size": "0x00000012",
+          "size_int": 18,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x080014a4",
+          "load_addr": "0x080014a4",
+          "size": "0x00000048",
+          "size_int": 72,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x080014ec",
+          "load_addr": "0x080014ec",
+          "size": "0x000000b8",
+          "size_int": 184,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x080015a4",
+          "load_addr": "0x080015a4",
+          "size": "0x000000a0",
+          "size_int": 160,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x08001644",
+          "load_addr": "0x08001644",
+          "size": "0x00000090",
+          "size_int": 144,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x080016d4",
+          "load_addr": "0x080016d4",
+          "size": "0x00000090",
+          "size_int": 144,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x08001764",
+          "load_addr": "0x08001764",
+          "size": "0x00000066",
+          "size_int": 102,
+          "type": "Code",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x080017ca",
+          "load_addr": "0x080017ca",
+          "size": "0x00000018",
+          "size_int": 24,
+          "type": "Data",
+          "attr": "RO",
+          "name": ""
+        },
+        {
+          "addr": "0x080017e4",
+          "load_addr": "0x080017e4",
+          "size": "0x00000020",
+          "size_int": 32,
+          "type": "Data",
+          "attr": "RO",
+          "name": ""
+        }
+      ]
+    },
+    "ram_region": {
+      "name": "RW_IRAM1",
+      "base": "0x20000000",
+      "size": "0x00000788",
+      "max": "0x00010000",
+      "base_int": 536870912,
+      "size_int": 1928,
+      "max_int": 65536,
+      "sections": [
+        {
+          "addr": "0x20000000",
+          "load_addr": "0x08001804",
+          "size": "0x00000004",
+          "size_int": 4,
+          "type": "Data",
+          "attr": "RW",
+          "name": ""
+        },
+        {
+          "addr": "0x20000004",
+          "load_addr": "0x08001808",
+          "size": "0x00000004",
+          "size_int": 4,
+          "type": "Data",
+          "attr": "RW",
+          "name": ""
+        },
+        {
+          "addr": "0x20000008",
+          "load_addr": "0x0800180c",
+          "size": "0x00000007",
+          "size_int": 7,
+          "type": "Data",
+          "attr": "RW",
+          "name": ""
+        },
+        {
+          "addr": "0x20000010",
+          "load_addr": "0x08001814",
+          "size": "0x00000009",
+          "size_int": 9,
+          "type": "Data",
+          "attr": "RW",
+          "name": ""
+        },
+        {
+          "addr": "0x20000019",
+          "load_addr": "0x0800181d",
+          "size": "0x00000001",
+          "size_int": 1,
+          "type": "Data",
+          "attr": "RW",
+          "name": ""
+        }
+      ]
+    }
+  },
+  "removed": {
+    "total_removed": 15458,
+    "unused_count": 223,
+    "entries": [
+      {
+        "object": "stm32f1xx_hal_dma.o",
+        "section": "i.HAL_DMA_PollForTransfer",
+        "function": "HAL_DMA_PollForTransfer",
+        "size": 1620
+      },
+      {
+        "object": "stm32f1xx_hal_dma.o",
+        "section": "i.HAL_DMA_IRQHandler",
+        "function": "HAL_DMA_IRQHandler",
+        "size": 920
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.USART_SetConfig",
+        "function": "USART_SetConfig",
+        "size": 444
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_IRQHandler",
+        "function": "HAL_USART_IRQHandler",
+        "size": 388
+      },
+      {
+        "object": "stm32f1xx_hal_gpio.o",
+        "section": "i.HAL_GPIO_DeInit",
+        "function": "HAL_GPIO_DeInit",
+        "size": 340
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_TransmitReceive",
+        "function": "HAL_USART_TransmitReceive",
+        "size": 320
+      },
+      {
+        "object": "stm32f1xx_hal_rcc_ex.o",
+        "section": "i.HAL_RCCEx_GetPeriphCLKFreq",
+        "function": "HAL_RCCEx_GetPeriphCLKFreq",
+        "size": 308
+      },
+      {
+        "object": "stm32f1xx_hal_rcc_ex.o",
+        "section": "i.HAL_RCCEx_PeriphCLKConfig",
+        "function": "HAL_RCCEx_PeriphCLKConfig",
+        "size": 304
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_Receive",
+        "function": "HAL_USART_Receive",
+        "size": 278
+      },
+      {
+        "object": "stm32f1xx_hal_rcc.o",
+        "section": "i.HAL_RCC_DeInit",
+        "function": "HAL_RCC_DeInit",
+        "size": 272
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.USART_TransmitReceive_IT",
+        "function": "USART_TransmitReceive_IT",
+        "size": 270
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_TransmitReceive_DMA",
+        "function": "HAL_USART_TransmitReceive_DMA",
+        "size": 268
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.UART_SetConfig",
+        "function": "UART_SetConfig",
+        "size": 252
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_Receive_DMA",
+        "function": "HAL_USART_Receive_DMA",
+        "size": 248
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_Abort_IT",
+        "function": "HAL_UART_Abort_IT",
+        "size": 216
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_Receive",
+        "function": "HAL_UART_Receive",
+        "size": 216
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_Transmit",
+        "function": "HAL_USART_Transmit",
+        "size": 214
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_Abort_IT",
+        "function": "HAL_USART_Abort_IT",
+        "size": 212
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_Transmit",
+        "function": "HAL_UART_Transmit",
+        "size": 210
+      },
+      {
+        "object": "stm32f1xx_hal_rcc.o",
+        "section": "i.HAL_RCC_GetOscConfig",
+        "function": "HAL_RCC_GetOscConfig",
+        "size": 200
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_Receive_DMA",
+        "function": "HAL_UART_Receive_DMA",
+        "size": 196
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.USART_Receive_IT",
+        "function": "USART_Receive_IT",
+        "size": 194
+      },
+      {
+        "object": "usart.o",
+        "section": "i.HAL_UART_MspInit",
+        "function": "HAL_UART_MspInit",
+        "size": 180
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_Abort",
+        "function": "HAL_UART_Abort",
+        "size": 166
+      },
+      {
+        "object": "system_stm32f1xx.o",
+        "section": "i.SystemCoreClockUpdate",
+        "function": "SystemCoreClockUpdate",
+        "size": 164
+      },
+      {
+        "object": "stm32f1xx_hal_dma.o",
+        "section": "i.HAL_DMA_Start_IT",
+        "function": "HAL_DMA_Start_IT",
+        "size": 156
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_Transmit_DMA",
+        "function": "HAL_UART_Transmit_DMA",
+        "size": 156
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_Transmit_DMA",
+        "function": "HAL_USART_Transmit_DMA",
+        "size": 156
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_MultiProcessor_Init",
+        "function": "HAL_MultiProcessor_Init",
+        "size": 154
+      },
+      {
+        "object": "stm32f1xx_hal_cortex.o",
+        "section": "i.HAL_NVIC_GetPriority",
+        "function": "HAL_NVIC_GetPriority",
+        "size": 148
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_LIN_Init",
+        "function": "HAL_LIN_Init",
+        "size": 142
+      },
+      {
+        "object": "stm32f1xx_hal_dma.o",
+        "section": "i.HAL_DMA_DeInit",
+        "function": "HAL_DMA_DeInit",
+        "size": 140
+      },
+      {
+        "object": "stm32f1xx_hal_dma.o",
+        "section": "i.HAL_DMA_Init",
+        "function": "HAL_DMA_Init",
+        "size": 140
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_TransmitReceive_IT",
+        "function": "HAL_USART_TransmitReceive_IT",
+        "size": 132
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.USART_WaitOnFlagUntilTimeout",
+        "function": "USART_WaitOnFlagUntilTimeout",
+        "size": 128
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_DMAResume",
+        "function": "HAL_UART_DMAResume",
+        "size": 126
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_DMAPause",
+        "function": "HAL_UART_DMAPause",
+        "size": 124
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_Abort",
+        "function": "HAL_USART_Abort",
+        "size": 122
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.USART_DMAReceiveCplt",
+        "function": "USART_DMAReceiveCplt",
+        "size": 122
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_AbortReceive_IT",
+        "function": "HAL_UART_AbortReceive_IT",
+        "size": 120
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_HalfDuplex_Init",
+        "function": "HAL_HalfDuplex_Init",
+        "size": 118
+      },
+      {
+        "object": "stm32f1xx_hal_dma.o",
+        "section": "i.HAL_DMA_Start",
+        "function": "HAL_DMA_Start",
+        "size": 114
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_Init",
+        "function": "HAL_UART_Init",
+        "size": 114
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_AbortTransmit_IT",
+        "function": "HAL_UART_AbortTransmit_IT",
+        "size": 108
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.UART_WaitOnFlagUntilTimeout",
+        "function": "UART_WaitOnFlagUntilTimeout",
+        "size": 108
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_Receive_IT",
+        "function": "HAL_USART_Receive_IT",
+        "size": 108
+      },
+      {
+        "object": "stm32f1xx_hal_dma.o",
+        "section": "i.HAL_DMA_UnRegisterCallback",
+        "function": "HAL_DMA_UnRegisterCallback",
+        "size": 106
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.USART_Transmit_IT",
+        "function": "USART_Transmit_IT",
+        "size": 104
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_DMAStop",
+        "function": "HAL_UART_DMAStop",
+        "size": 102
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_DMAStop",
+        "function": "HAL_USART_DMAStop",
+        "size": 102
+      },
+      {
+        "object": "stm32f1xx_hal_rcc.o",
+        "section": "i.HAL_RCC_MCOConfig",
+        "function": "HAL_RCC_MCOConfig",
+        "size": 100
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_AbortReceive",
+        "function": "HAL_UART_AbortReceive",
+        "size": 100
+      },
+      {
+        "object": "stm32f1xx_hal_dma.o",
+        "section": "i.HAL_DMA_RegisterCallback",
+        "function": "HAL_DMA_RegisterCallback",
+        "size": 90
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_Init",
+        "function": "HAL_USART_Init",
+        "size": 90
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_AbortTransmit",
+        "function": "HAL_UART_AbortTransmit",
+        "size": 88
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_Transmit_IT",
+        "function": "HAL_UART_Transmit_IT",
+        "size": 88
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_Transmit_IT",
+        "function": "HAL_USART_Transmit_IT",
+        "size": 88
+      },
+      {
+        "object": "stm32f1xx_hal_dma.o",
+        "section": "i.HAL_DMA_Abort",
+        "function": "HAL_DMA_Abort",
+        "size": 86
+      },
+      {
+        "object": "stm32f1xx_hal_rcc_ex.o",
+        "section": "i.HAL_RCCEx_GetPeriphCLKConfig",
+        "function": "HAL_RCCEx_GetPeriphCLKConfig",
+        "size": 84
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.USART_DMAError",
+        "function": "USART_DMAError",
+        "size": 84
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.UART_DMAError",
+        "function": "UART_DMAError",
+        "size": 80
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.UART_DMAReceiveCplt",
+        "function": "UART_DMAReceiveCplt",
+        "size": 70
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.USART_DMATransmitCplt",
+        "function": "USART_DMATransmitCplt",
+        "size": 70
+      },
+      {
+        "object": "sys.o",
+        "section": "i.sys_soft_reset",
+        "function": "sys_soft_reset",
+        "size": 68
+      },
+      {
+        "object": "stm32f1xx_hal_cortex.o",
+        "section": "i.HAL_NVIC_DisableIRQ",
+        "function": "HAL_NVIC_DisableIRQ",
+        "size": 68
+      },
+      {
+        "object": "stm32f1xx_hal_cortex.o",
+        "section": "i.HAL_NVIC_SystemReset",
+        "function": "HAL_NVIC_SystemReset",
+        "size": 68
+      },
+      {
+        "object": "stm32f1xx_hal_rcc.o",
+        "section": "i.HAL_RCC_GetClockConfig",
+        "function": "HAL_RCC_GetClockConfig",
+        "size": 68
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_HalfDuplex_EnableReceiver",
+        "function": "HAL_HalfDuplex_EnableReceiver",
+        "size": 68
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_HalfDuplex_EnableTransmitter",
+        "function": "HAL_HalfDuplex_EnableTransmitter",
+        "size": 68
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_LIN_SendBreak",
+        "function": "HAL_LIN_SendBreak",
+        "size": 62
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_MultiProcessor_EnterMuteMode",
+        "function": "HAL_MultiProcessor_EnterMuteMode",
+        "size": 62
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_MultiProcessor_ExitMuteMode",
+        "function": "HAL_MultiProcessor_ExitMuteMode",
+        "size": 62
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_DeInit",
+        "function": "HAL_UART_DeInit",
+        "size": 58
+      },
+      {
+        "object": "usart.o",
+        "section": "i.usart_init",
+        "function": "usart_init",
+        "size": 56
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.UART_DMATransmitCplt",
+        "function": "UART_DMATransmitCplt",
+        "size": 54
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_DeInit",
+        "function": "HAL_USART_DeInit",
+        "size": 54
+      },
+      {
+        "object": "sys.o",
+        "section": "i.sys_standby",
+        "function": "sys_standby",
+        "size": 52
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.UART_DMARxAbortCallback",
+        "function": "UART_DMARxAbortCallback",
+        "size": 52
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.UART_DMATxAbortCallback",
+        "function": "UART_DMATxAbortCallback",
+        "size": 52
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_DMAPause",
+        "function": "HAL_USART_DMAPause",
+        "size": 50
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_DMAResume",
+        "function": "HAL_USART_DMAResume",
+        "size": 50
+      },
+      {
+        "object": "stm32f1xx_hal.o",
+        "section": "i.HAL_SetTickFreq",
+        "function": "HAL_SetTickFreq",
+        "size": 48
+      },
+      {
+        "object": "stm32f1xx_hal_cortex.o",
+        "section": "i.HAL_NVIC_GetActive",
+        "function": "HAL_NVIC_GetActive",
+        "size": 48
+      },
+      {
+        "object": "stm32f1xx_hal_cortex.o",
+        "section": "i.HAL_NVIC_GetPendingIRQ",
+        "function": "HAL_NVIC_GetPendingIRQ",
+        "size": 48
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.USART_DMARxAbortCallback",
+        "function": "USART_DMARxAbortCallback",
+        "size": 48
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.USART_DMATxAbortCallback",
+        "function": "USART_DMATxAbortCallback",
+        "size": 48
+      },
+      {
+        "object": "stm32f1xx_hal_gpio.o",
+        "section": "i.HAL_GPIO_LockPin",
+        "function": "HAL_GPIO_LockPin",
+        "size": 46
+      },
+      {
+        "object": "stm32f1xx_hal_dma.o",
+        "section": "i.DMA_SetConfig",
+        "function": "DMA_SetConfig",
+        "size": 44
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.USART_EndTransmit_IT",
+        "function": "USART_EndTransmit_IT",
+        "size": 44
+      },
+      {
+        "object": "stm32f1xx_hal.o",
+        "section": "i.HAL_Delay",
+        "function": "HAL_Delay",
+        "size": 40
+      },
+      {
+        "object": "stm32f1xx_hal_cortex.o",
+        "section": "i.HAL_SYSTICK_CLKSourceConfig",
+        "function": "HAL_SYSTICK_CLKSourceConfig",
+        "size": 40
+      },
+      {
+        "object": "stm32f1xx_hal.o",
+        "section": "i.HAL_DeInit",
+        "function": "HAL_DeInit",
+        "size": 36
+      },
+      {
+        "object": "stm32f1xx_hal_cortex.o",
+        "section": "i.HAL_NVIC_ClearPendingIRQ",
+        "function": "HAL_NVIC_ClearPendingIRQ",
+        "size": 36
+      },
+      {
+        "object": "stm32f1xx_hal_cortex.o",
+        "section": "i.HAL_NVIC_SetPendingIRQ",
+        "function": "HAL_NVIC_SetPendingIRQ",
+        "size": 36
+      },
+      {
+        "object": "stm32f1xx_hal_cortex.o",
+        "section": "i.HAL_NVIC_EnableIRQ",
+        "function": "HAL_NVIC_EnableIRQ",
+        "size": 32
+      },
+      {
+        "object": "stm32f1xx_hal_rcc.o",
+        "section": "i.HAL_RCC_GetPCLK1Freq",
+        "function": "HAL_RCC_GetPCLK1Freq",
+        "size": 32
+      },
+      {
+        "object": "stm32f1xx_hal_rcc.o",
+        "section": "i.HAL_RCC_GetPCLK2Freq",
+        "function": "HAL_RCC_GetPCLK2Freq",
+        "size": 32
+      },
+      {
+        "object": "stm32f1xx_hal_rcc.o",
+        "section": "i.HAL_RCC_NMI_IRQHandler",
+        "function": "HAL_RCC_NMI_IRQHandler",
+        "size": 32
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.USART_EndRxTransfer",
+        "function": "USART_EndRxTransfer",
+        "size": 32
+      },
+      {
+        "object": "usart.o",
+        "section": "i.fputc",
+        "function": "fputc",
+        "size": 28
+      },
+      {
+        "object": "stm32f1xx_hal_gpio.o",
+        "section": "i.HAL_GPIO_EXTI_IRQHandler",
+        "function": "HAL_GPIO_EXTI_IRQHandler",
+        "size": 28
+      },
+      {
+        "object": "stm32f1xx_hal_gpio_ex.o",
+        "section": "i.HAL_GPIOEx_ConfigEventout",
+        "function": "HAL_GPIOEx_ConfigEventout",
+        "size": 24
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.UART_DMARxOnlyAbortCallback",
+        "function": "UART_DMARxOnlyAbortCallback",
+        "size": 24
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.UART_DMATxOnlyAbortCallback",
+        "function": "UART_DMATxOnlyAbortCallback",
+        "size": 24
+      },
+      {
+        "object": "stm32f1xx_hal.o",
+        "section": "i.HAL_DBGMCU_DisableDBGSleepMode",
+        "function": "HAL_DBGMCU_DisableDBGSleepMode",
+        "size": 20
+      },
+      {
+        "object": "stm32f1xx_hal.o",
+        "section": "i.HAL_DBGMCU_DisableDBGStandbyMode",
+        "function": "HAL_DBGMCU_DisableDBGStandbyMode",
+        "size": 20
+      },
+      {
+        "object": "stm32f1xx_hal.o",
+        "section": "i.HAL_DBGMCU_DisableDBGStopMode",
+        "function": "HAL_DBGMCU_DisableDBGStopMode",
+        "size": 20
+      },
+      {
+        "object": "stm32f1xx_hal.o",
+        "section": "i.HAL_DBGMCU_EnableDBGSleepMode",
+        "function": "HAL_DBGMCU_EnableDBGSleepMode",
+        "size": 20
+      },
+      {
+        "object": "stm32f1xx_hal.o",
+        "section": "i.HAL_DBGMCU_EnableDBGStandbyMode",
+        "function": "HAL_DBGMCU_EnableDBGStandbyMode",
+        "size": 20
+      },
+      {
+        "object": "stm32f1xx_hal.o",
+        "section": "i.HAL_DBGMCU_EnableDBGStopMode",
+        "function": "HAL_DBGMCU_EnableDBGStopMode",
+        "size": 20
+      },
+      {
+        "object": "stm32f1xx_hal_gpio_ex.o",
+        "section": "i.HAL_GPIOEx_DisableEventout",
+        "function": "HAL_GPIOEx_DisableEventout",
+        "size": 20
+      },
+      {
+        "object": "stm32f1xx_hal_gpio_ex.o",
+        "section": "i.HAL_GPIOEx_EnableEventout",
+        "function": "HAL_GPIOEx_EnableEventout",
+        "size": 20
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_GetState",
+        "function": "HAL_UART_GetState",
+        "size": 20
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.UART_EndTxTransfer",
+        "function": "UART_EndTxTransfer",
+        "size": 20
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.USART_DMAAbortOnError",
+        "function": "USART_DMAAbortOnError",
+        "size": 20
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.USART_EndTxTransfer",
+        "function": "USART_EndTxTransfer",
+        "size": 20
+      },
+      {
+        "object": "stm32f1xx_hal.o",
+        "section": "i.HAL_ResumeTick",
+        "function": "HAL_ResumeTick",
+        "size": 18
+      },
+      {
+        "object": "stm32f1xx_hal.o",
+        "section": "i.HAL_SuspendTick",
+        "function": "HAL_SuspendTick",
+        "size": 18
+      },
+      {
+        "object": "sys.o",
+        "section": "i.sys_nvic_set_vector_table",
+        "function": "sys_nvic_set_vector_table",
+        "size": 16
+      },
+      {
+        "object": "stm32f1xx_hal.o",
+        "section": "i.HAL_GetDEVID",
+        "function": "HAL_GetDEVID",
+        "size": 16
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.UART_DMARxHalfCplt",
+        "function": "UART_DMARxHalfCplt",
+        "size": 14
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.UART_DMATxHalfCplt",
+        "function": "UART_DMATxHalfCplt",
+        "size": 14
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.USART_DMARxHalfCplt",
+        "function": "USART_DMARxHalfCplt",
+        "size": 14
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.USART_DMATxHalfCplt",
+        "function": "USART_DMATxHalfCplt",
+        "size": 14
+      },
+      {
+        "object": "delay.o",
+        "section": "i.HAL_Delay",
+        "function": "HAL_Delay",
+        "size": 12
+      },
+      {
+        "object": "stm32f1xx_hal.o",
+        "section": "i.HAL_GetREVID",
+        "function": "HAL_GetREVID",
+        "size": 12
+      },
+      {
+        "object": "stm32f1xx_hal.o",
+        "section": "i.HAL_GetTickFreq",
+        "function": "HAL_GetTickFreq",
+        "size": 12
+      },
+      {
+        "object": "stm32f1xx_hal.o",
+        "section": "i.HAL_GetTickPrio",
+        "function": "HAL_GetTickPrio",
+        "size": 12
+      },
+      {
+        "object": "stm32f1xx_hal.o",
+        "section": "i.HAL_GetUIDw0",
+        "function": "HAL_GetUIDw0",
+        "size": 12
+      },
+      {
+        "object": "stm32f1xx_hal.o",
+        "section": "i.HAL_GetUIDw1",
+        "function": "HAL_GetUIDw1",
+        "size": 12
+      },
+      {
+        "object": "stm32f1xx_hal.o",
+        "section": "i.HAL_GetUIDw2",
+        "function": "HAL_GetUIDw2",
+        "size": 12
+      },
+      {
+        "object": "stm32f1xx_hal_rcc.o",
+        "section": "i.HAL_RCC_DisableCSS",
+        "function": "HAL_RCC_DisableCSS",
+        "size": 12
+      },
+      {
+        "object": "stm32f1xx_hal_rcc.o",
+        "section": "i.HAL_RCC_EnableCSS",
+        "function": "HAL_RCC_EnableCSS",
+        "size": 12
+      },
+      {
+        "object": "stm32f1xx_hal_rcc.o",
+        "section": "i.HAL_RCC_GetHCLKFreq",
+        "function": "HAL_RCC_GetHCLKFreq",
+        "size": 12
+      },
+      {
+        "object": "sys.o",
+        "section": "i.sys_msr_msp",
+        "function": "sys_msr_msp",
+        "size": 10
+      },
+      {
+        "object": "stm32f1xx_hal.o",
+        "section": "i.HAL_GetHalVersion",
+        "function": "HAL_GetHalVersion",
+        "size": 8
+      },
+      {
+        "object": "stm32f1xx_hal_cortex.o",
+        "section": "i.HAL_NVIC_GetPriorityGrouping",
+        "function": "HAL_NVIC_GetPriorityGrouping",
+        "size": 8
+      },
+      {
+        "object": "stm32f1xx_hal_cortex.o",
+        "section": "i.HAL_SYSTICK_IRQHandler",
+        "function": "HAL_SYSTICK_IRQHandler",
+        "size": 8
+      },
+      {
+        "object": "stm32f1xx_hal_dma.o",
+        "section": "i.HAL_DMA_GetState",
+        "function": "HAL_DMA_GetState",
+        "size": 8
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_GetState",
+        "function": "HAL_USART_GetState",
+        "size": 8
+      },
+      {
+        "object": "main.o",
+        "section": ".rrx_text",
+        "function": ".rrx_text",
+        "size": 6
+      },
+      {
+        "object": "system_stm32f1xx.o",
+        "section": ".rrx_text",
+        "function": ".rrx_text",
+        "size": 6
+      },
+      {
+        "object": "stm32f1xx_it.o",
+        "section": ".rrx_text",
+        "function": ".rrx_text",
+        "size": 6
+      },
+      {
+        "object": "delay.o",
+        "section": ".rrx_text",
+        "function": ".rrx_text",
+        "size": 6
+      },
+      {
+        "object": "sys.o",
+        "section": ".rrx_text",
+        "function": ".rrx_text",
+        "size": 6
+      },
+      {
+        "object": "usart.o",
+        "section": ".rrx_text",
+        "function": ".rrx_text",
+        "size": 6
+      },
+      {
+        "object": "usart.o",
+        "section": "i._sys_command_string",
+        "function": "_sys_command_string",
+        "size": 6
+      },
+      {
+        "object": "stm32f1xx_hal.o",
+        "section": ".rrx_text",
+        "function": ".rrx_text",
+        "size": 6
+      },
+      {
+        "object": "stm32f1xx_hal_cortex.o",
+        "section": ".rrx_text",
+        "function": ".rrx_text",
+        "size": 6
+      },
+      {
+        "object": "stm32f1xx_hal_dma.o",
+        "section": ".rrx_text",
+        "function": ".rrx_text",
+        "size": 6
+      },
+      {
+        "object": "stm32f1xx_hal_dma.o",
+        "section": "i.HAL_DMA_GetError",
+        "function": "HAL_DMA_GetError",
+        "size": 6
+      },
+      {
+        "object": "stm32f1xx_hal_gpio.o",
+        "section": ".rrx_text",
+        "function": ".rrx_text",
+        "size": 6
+      },
+      {
+        "object": "stm32f1xx_hal_gpio_ex.o",
+        "section": ".rrx_text",
+        "function": ".rrx_text",
+        "size": 6
+      },
+      {
+        "object": "stm32f1xx_hal_rcc.o",
+        "section": ".rrx_text",
+        "function": ".rrx_text",
+        "size": 6
+      },
+      {
+        "object": "stm32f1xx_hal_rcc_ex.o",
+        "section": ".rrx_text",
+        "function": ".rrx_text",
+        "size": 6
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": ".rrx_text",
+        "function": ".rrx_text",
+        "size": 6
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_GetError",
+        "function": "HAL_UART_GetError",
+        "size": 6
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": ".rrx_text",
+        "function": ".rrx_text",
+        "size": 6
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_GetError",
+        "function": "HAL_USART_GetError",
+        "size": 6
+      },
+      {
+        "object": "led.o",
+        "section": ".rrx_text",
+        "function": ".rrx_text",
+        "size": 6
+      },
+      {
+        "object": "beep.o",
+        "section": ".rrx_text",
+        "function": ".rrx_text",
+        "size": 6
+      },
+      {
+        "object": "key.o",
+        "section": ".rrx_text",
+        "function": ".rrx_text",
+        "size": 6
+      },
+      {
+        "object": "main.o",
+        "section": ".rev16_text",
+        "function": ".rev16_text",
+        "size": 4
+      },
+      {
+        "object": "main.o",
+        "section": ".revsh_text",
+        "function": ".revsh_text",
+        "size": 4
+      },
+      {
+        "object": "system_stm32f1xx.o",
+        "section": ".rev16_text",
+        "function": ".rev16_text",
+        "size": 4
+      },
+      {
+        "object": "system_stm32f1xx.o",
+        "section": ".revsh_text",
+        "function": ".revsh_text",
+        "size": 4
+      },
+      {
+        "object": "stm32f1xx_it.o",
+        "section": ".rev16_text",
+        "function": ".rev16_text",
+        "size": 4
+      },
+      {
+        "object": "stm32f1xx_it.o",
+        "section": ".revsh_text",
+        "function": ".revsh_text",
+        "size": 4
+      },
+      {
+        "object": "delay.o",
+        "section": ".rev16_text",
+        "function": ".rev16_text",
+        "size": 4
+      },
+      {
+        "object": "delay.o",
+        "section": ".revsh_text",
+        "function": ".revsh_text",
+        "size": 4
+      },
+      {
+        "object": "sys.o",
+        "section": ".rev16_text",
+        "function": ".rev16_text",
+        "size": 4
+      },
+      {
+        "object": "sys.o",
+        "section": ".revsh_text",
+        "function": ".revsh_text",
+        "size": 4
+      },
+      {
+        "object": "sys.o",
+        "section": "i.sys_intx_disable",
+        "function": "sys_intx_disable",
+        "size": 4
+      },
+      {
+        "object": "sys.o",
+        "section": "i.sys_intx_enable",
+        "function": "sys_intx_enable",
+        "size": 4
+      },
+      {
+        "object": "sys.o",
+        "section": "i.sys_wfi_set",
+        "function": "sys_wfi_set",
+        "size": 4
+      },
+      {
+        "object": "usart.o",
+        "section": ".rev16_text",
+        "function": ".rev16_text",
+        "size": 4
+      },
+      {
+        "object": "usart.o",
+        "section": ".revsh_text",
+        "function": ".revsh_text",
+        "size": 4
+      },
+      {
+        "object": "usart.o",
+        "section": "i._ttywrch",
+        "function": "_ttywrch",
+        "size": 4
+      },
+      {
+        "object": "stm32f1xx_hal.o",
+        "section": ".rev16_text",
+        "function": ".rev16_text",
+        "size": 4
+      },
+      {
+        "object": "stm32f1xx_hal.o",
+        "section": ".revsh_text",
+        "function": ".revsh_text",
+        "size": 4
+      },
+      {
+        "object": "stm32f1xx_hal_cortex.o",
+        "section": ".rev16_text",
+        "function": ".rev16_text",
+        "size": 4
+      },
+      {
+        "object": "stm32f1xx_hal_cortex.o",
+        "section": ".revsh_text",
+        "function": ".revsh_text",
+        "size": 4
+      },
+      {
+        "object": "stm32f1xx_hal_dma.o",
+        "section": ".rev16_text",
+        "function": ".rev16_text",
+        "size": 4
+      },
+      {
+        "object": "stm32f1xx_hal_dma.o",
+        "section": ".revsh_text",
+        "function": ".revsh_text",
+        "size": 4
+      },
+      {
+        "object": "stm32f1xx_hal_gpio.o",
+        "section": ".rev16_text",
+        "function": ".rev16_text",
+        "size": 4
+      },
+      {
+        "object": "stm32f1xx_hal_gpio.o",
+        "section": ".revsh_text",
+        "function": ".revsh_text",
+        "size": 4
+      },
+      {
+        "object": "stm32f1xx_hal_gpio_ex.o",
+        "section": ".rev16_text",
+        "function": ".rev16_text",
+        "size": 4
+      },
+      {
+        "object": "stm32f1xx_hal_gpio_ex.o",
+        "section": ".revsh_text",
+        "function": ".revsh_text",
+        "size": 4
+      },
+      {
+        "object": "stm32f1xx_hal_rcc.o",
+        "section": ".rev16_text",
+        "function": ".rev16_text",
+        "size": 4
+      },
+      {
+        "object": "stm32f1xx_hal_rcc.o",
+        "section": ".revsh_text",
+        "function": ".revsh_text",
+        "size": 4
+      },
+      {
+        "object": "stm32f1xx_hal_rcc_ex.o",
+        "section": ".rev16_text",
+        "function": ".rev16_text",
+        "size": 4
+      },
+      {
+        "object": "stm32f1xx_hal_rcc_ex.o",
+        "section": ".revsh_text",
+        "function": ".revsh_text",
+        "size": 4
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": ".rev16_text",
+        "function": ".rev16_text",
+        "size": 4
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": ".revsh_text",
+        "function": ".revsh_text",
+        "size": 4
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": ".rev16_text",
+        "function": ".rev16_text",
+        "size": 4
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": ".revsh_text",
+        "function": ".revsh_text",
+        "size": 4
+      },
+      {
+        "object": "led.o",
+        "section": ".rev16_text",
+        "function": ".rev16_text",
+        "size": 4
+      },
+      {
+        "object": "led.o",
+        "section": ".revsh_text",
+        "function": ".revsh_text",
+        "size": 4
+      },
+      {
+        "object": "beep.o",
+        "section": ".rev16_text",
+        "function": ".rev16_text",
+        "size": 4
+      },
+      {
+        "object": "beep.o",
+        "section": ".revsh_text",
+        "function": ".revsh_text",
+        "size": 4
+      },
+      {
+        "object": "key.o",
+        "section": ".rev16_text",
+        "function": ".rev16_text",
+        "size": 4
+      },
+      {
+        "object": "key.o",
+        "section": ".revsh_text",
+        "function": ".revsh_text",
+        "size": 4
+      },
+      {
+        "object": "stm32f1xx_hal.o",
+        "section": "i.HAL_MspDeInit",
+        "function": "HAL_MspDeInit",
+        "size": 2
+      },
+      {
+        "object": "stm32f1xx_hal_cortex.o",
+        "section": "i.HAL_SYSTICK_Callback",
+        "function": "HAL_SYSTICK_Callback",
+        "size": 2
+      },
+      {
+        "object": "stm32f1xx_hal_gpio.o",
+        "section": "i.HAL_GPIO_EXTI_Callback",
+        "function": "HAL_GPIO_EXTI_Callback",
+        "size": 2
+      },
+      {
+        "object": "stm32f1xx_hal_rcc.o",
+        "section": "i.HAL_RCC_CSSCallback",
+        "function": "HAL_RCC_CSSCallback",
+        "size": 2
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_AbortCpltCallback",
+        "function": "HAL_UART_AbortCpltCallback",
+        "size": 2
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_AbortReceiveCpltCallback",
+        "function": "HAL_UART_AbortReceiveCpltCallback",
+        "size": 2
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_AbortTransmitCpltCallback",
+        "function": "HAL_UART_AbortTransmitCpltCallback",
+        "size": 2
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_MspDeInit",
+        "function": "HAL_UART_MspDeInit",
+        "size": 2
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_MspInit",
+        "function": "HAL_UART_MspInit",
+        "size": 2
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_RxCpltCallback",
+        "function": "HAL_UART_RxCpltCallback",
+        "size": 2
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_RxHalfCpltCallback",
+        "function": "HAL_UART_RxHalfCpltCallback",
+        "size": 2
+      },
+      {
+        "object": "stm32f1xx_hal_uart.o",
+        "section": "i.HAL_UART_TxHalfCpltCallback",
+        "function": "HAL_UART_TxHalfCpltCallback",
+        "size": 2
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_AbortCpltCallback",
+        "function": "HAL_USART_AbortCpltCallback",
+        "size": 2
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_ErrorCallback",
+        "function": "HAL_USART_ErrorCallback",
+        "size": 2
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_MspDeInit",
+        "function": "HAL_USART_MspDeInit",
+        "size": 2
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_MspInit",
+        "function": "HAL_USART_MspInit",
+        "size": 2
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_RxCpltCallback",
+        "function": "HAL_USART_RxCpltCallback",
+        "size": 2
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_RxHalfCpltCallback",
+        "function": "HAL_USART_RxHalfCpltCallback",
+        "size": 2
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_TxCpltCallback",
+        "function": "HAL_USART_TxCpltCallback",
+        "size": 2
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_TxHalfCpltCallback",
+        "function": "HAL_USART_TxHalfCpltCallback",
+        "size": 2
+      },
+      {
+        "object": "stm32f1xx_hal_usart.o",
+        "section": "i.HAL_USART_TxRxCpltCallback",
+        "function": "HAL_USART_TxRxCpltCallback",
+        "size": 2
+      }
+    ]
+  },
+  "filename": "atk_f103",
+  "stack": {
+    "max_stack_depth": 152,
+    "max_depth_chain": "__rt_entry_main → main → sys_stm32_clock_init → HAL_RCC_ClockConfig → HAL_InitTick → HAL_NVIC_SetPriority → __NVIC_SetPriority",
+    "functions_without_stack": []
+  }
+};
+</script>
+
+<script>
+// ===== Utility Functions =====
+function fmtBytes(bytes) {
+  if (bytes >= 1024) return (bytes / 1024).toFixed(2) + ' KB';
+  return bytes.toLocaleString() + ' B';
+}
+function hexToInt(h) { return parseInt(h, 16); }
+
+// ===== Set Header Info =====
+(function initHeader() {
+  const t = DATA.totals;
+  document.getElementById('project-name').textContent =
+    (DATA.filename || 'STM32 Project');
+  document.getElementById('flash-kb').textContent = t.flash_max_kb;
+  document.getElementById('ram-kb').textContent = t.ram_max_kb;
+})();
+
+// ===== Summary Cards =====
+(function initCards() {
+  const t = DATA.totals;
+  document.getElementById('card-rom').textContent = fmtBytes(t.total_rom);
+  document.getElementById('card-ram').textContent = fmtBytes(t.total_rw);
+
+  const flashPct = (t.total_rom / t.flash_max * 100);
+  const ramPct = (t.total_rw / t.ram_max * 100);
+
+  const romPctEl = document.getElementById('card-rom-pct');
+  romPctEl.textContent = flashPct.toFixed(2) + '% of ' + t.flash_max_kb + 'KB Flash';
+  romPctEl.className = 'pct ' + (flashPct < 50 ? 'green' : flashPct < 80 ? 'yellow' : 'red');
+
+  const ramPctEl = document.getElementById('card-ram-pct');
+  ramPctEl.textContent = ramPct.toFixed(2) + '% of ' + t.ram_max_kb + 'KB RAM';
+  ramPctEl.className = 'pct ' + (ramPct < 50 ? 'green' : ramPct < 80 ? 'yellow' : 'red');
+
+  const flashPctEl = document.getElementById('card-flash-pct');
+  flashPctEl.textContent = flashPct.toFixed(2) + '%';
+  flashPctEl.className = 'pct ' + (flashPct < 50 ? 'green' : flashPct < 80 ? 'yellow' : 'red');
+
+  const barEl = document.getElementById('card-flash-bar');
+  const blocks = 20;
+  const filled = Math.round(flashPct / 100 * blocks);
+  barEl.innerHTML = '█'.repeat(filled) + '░'.repeat(blocks - filled);
+  barEl.style.fontSize = '.75rem';
+  barEl.style.letterSpacing = '-1px';
+
+  // Stack
+  const stack = DATA.stack || {};
+  document.getElementById('card-stack').textContent =
+    stack.max_stack_depth ? stack.max_stack_depth + ' B' : 'N/A';
+  document.getElementById('stack-chain').textContent =
+    stack.max_depth_chain || 'No data';
+  if (!stack.max_depth_chain) {
+    document.querySelector('.has-tooltip').style.display = 'none';
+  }
+})();
+
+// ===== Pie Chart =====
+(function initPie() {
+  const files = DATA.files.filter(f => f.group === 'user');
+  // Group small ones (< 2% of total user code)
+  const totalCode = files.reduce((s, f) => s + f.total, 0);
+  const threshold = totalCode * 0.02;
+  let others = files.filter(f => f.total < threshold);
+  let main = files.filter(f => f.total >= threshold);
+
+  // Sort by total descending
+  main.sort((a, b) => b.total - a.total);
+  const otherSum = others.reduce((s, f) => s + f.total, 0);
+
+  const labels = main.map(f => f.object.replace('.o', ''));
+  const values = main.map(f => f.total);
+  if (otherSum > 0) { labels.push('Other'); values.push(otherSum); }
+
+  const colors = [
+    '#002052','#2563eb','#7c3aed','#db2777','#ea580c','#16a34a',
+    '#0891b2','#ca8a04','#9333ea','#dc2626','#059669','#4f46e5',
+    '#b45309','#0d9488','#be185d','#1d4ed8'
+  ];
+
+  new Chart(document.getElementById('pieChart'), {
+    type: 'doughnut',
+    data: {
+      labels: labels,
+      datasets: [{
+        data: values,
+        backgroundColor: colors.slice(0, labels.length),
+        borderWidth: 2,
+        borderColor: '#fff',
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: true,
+      plugins: {
+        legend: {
+          position: 'right',
+          labels: { padding: 16, usePointStyle: true, font: { size: 11 } }
+        },
+        tooltip: {
+          callbacks: {
+            label: function(ctx) {
+              const pct = (ctx.raw / totalCode * 100).toFixed(1);
+              return ' ' + fmtBytes(ctx.raw) + ' (' + pct + '%)';
+            }
+          }
+        }
+      }
+    }
+  });
+})();
+
+// ===== Bar Chart =====
+(function initBar() {
+  const topFns = DATA.functions.slice(0, 15);
+  const labels = topFns.map(f => f.name);
+  const sizes = topFns.map(f => f.size);
+
+  new Chart(document.getElementById('barChart'), {
+    type: 'bar',
+    data: {
+      labels: labels,
+      datasets: [{
+        label: 'Code Size (bytes)',
+        data: sizes,
+        backgroundColor: sizes.map((_, i) => {
+          const hue = 215 + (i * 17) % 50;
+          return 'hsl(' + hue + ', 70%, 45%)';
+        }),
+        borderRadius: 4,
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      maintainAspectRatio: true,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: ctx => ' ' + fmtBytes(ctx.raw) } }
+      },
+      scales: {
+        x: {
+          ticks: { callback: v => fmtBytes(v), font: { size: 10 } },
+          grid: { color: '#f3f4f6' }
+        },
+        y: {
+          ticks: { font: { size: 10 } }
+        }
+      }
+    }
+  });
+})();
+
+// ===== Memory Map Bars =====
+(function initMemBars() {
+  const mm = DATA.memory_map;
+
+  // Color palette for sections
+  const sectionColors = {
+    '.text': '#2563eb', 'RESET': '#1d4ed8', '!!!main': '#3b82f6',
+    '!!handler': '#60a5fa', '.ARM.Collect': '#93c5fd',
+    '.constdata': '#7c3aed', 'Region$$Table': '#a78bfa',
+    'i.': '#0891b2',
+    '.data': '#ea580c', '.bss': '#f59e0b',
+    'HEAP': '#ef4444', 'STACK': '#dc2626',
+  };
+  function getColor(name) {
+    for (const [k, v] of Object.entries(sectionColors)) {
+      if (name.includes(k)) return v;
+    }
+    return '#6b7280';
+  }
+
+  function renderBar(region, containerId, label) {
+    if (!region) return;
+    const container = document.getElementById(containerId);
+    const used = region.size_int;
+    const max = region.max_int;
+    const free = max - used;
+    const pct = (used / max * 100).toFixed(2);
+
+    // Group small sections for display
+    const displaySections = [];
+    let otherSize = 0;
+    region.sections.forEach(s => {
+      const p = s.size_int / max * 100;
+      if (p > 0.5) {
+        displaySections.push(s);
+      } else {
+        otherSize += s.size_int;
+      }
+    });
+    if (otherSize > 0) {
+      displaySections.push({name: 'Others', size_int: otherSize});
+    }
+
+    let html = '<div class="bar-label"><span>' + label + ' · Used: ' +
+      fmtBytes(used) + ' / ' + fmtBytes(max) + '</span>' +
+      '<span class="used">' + pct + '%</span></div>';
+    html += '<div class="bar-track">';
+    displaySections.forEach(s => {
+      const w = (s.size_int / max * 100).toFixed(2);
+      const c = getColor(s.name);
+      html += '<div class="bar-segment" style="width:' + w + '%;background:' + c +
+        '" title="' + s.name + ': ' + fmtBytes(s.size_int) + '"></div>';
+    });
+    html += '<div class="bar-segment" style="flex:1;background:#f3f4f6" title="Free: ' +
+      fmtBytes(free) + '"></div>';
+    html += '</div>';
+
+    // Legend
+    html += '<div class="bar-legend">';
+    displaySections.forEach(s => {
+      html += '<span><span class="swatch" style="background:' + getColor(s.name) +
+        '"></span>' + s.name + ' ' + fmtBytes(s.size_int) + '</span>';
+    });
+    html += '<span><span class="swatch" style="background:#f3f4f6;border:1px solid #ddd"></span>Free ' + fmtBytes(free) + '</span>';
+    html += '</div>';
+
+    container.innerHTML = html;
+  }
+
+  renderBar(mm.flash_region, 'flash-bar', '📦 Flash (0x08000000)');
+  renderBar(mm.ram_region, 'ram-bar', '💾 RAM (0x20000000)');
+})();
+
+// ===== File Table =====
+(function initFileTable() {
+  const allFiles = DATA.files;
+  let currentGroup = 'all';
+  let sortCol = 'code';
+  let sortDir = 'desc';
+
+  function renderTable(filterText) {
+    filterText = (filterText || '').toLowerCase();
+    let filtered = allFiles.filter(f => {
+      if (currentGroup === 'user') return f.group === 'user';
+      if (currentGroup === 'library') return f.group === 'library';
+      return true;
+    });
+    if (filterText) {
+      filtered = filtered.filter(f => f.object.toLowerCase().includes(filterText));
+    }
+
+    // Sort
+    filtered.sort((a, b) => {
+      let va = a[sortCol] || 0, vb = b[sortCol] || 0;
+      if (typeof va === 'string') { va = va.toLowerCase(); vb = vb.toLowerCase(); }
+      const cmp = va > vb ? 1 : va < vb ? -1 : 0;
+      return sortDir === 'asc' ? cmp : -cmp;
+    });
+
+    const maxTotal = Math.max(...filtered.map(f => f.total), 1);
+    const tbody = filtered.map(f => {
+      const barW = (f.total / maxTotal * 100).toFixed(1);
+      return '<tr>' +
+        '<td>' + f.object + '</td>' +
+        '<td class="num">' + f.code.toLocaleString() + '</td>' +
+        '<td class="num">' + f.ro_data.toLocaleString() + '</td>' +
+        '<td class="num">' + f.rw_data.toLocaleString() + '</td>' +
+        '<td class="num">' + f.zi_data.toLocaleString() + '</td>' +
+        '<td class="num">' + f.debug.toLocaleString() + '</td>' +
+        '<td class="num">' + fmtBytes(f.total) +
+          '<span class="size-bar" style="width:60px"><span class="fill" style="width:' + barW + '%"></span></span>' +
+        '</td>' +
+        '</tr>';
+    }).join('');
+
+    const totalCode = filtered.reduce((s, f) => s + f.code, 0);
+    const totalRO = filtered.reduce((s, f) => s + f.ro_data, 0);
+    const totalRW = filtered.reduce((s, f) => s + f.rw_data, 0);
+    const totalZI = filtered.reduce((s, f) => s + f.zi_data, 0);
+    const totalAll = filtered.reduce((s, f) => s + f.total, 0);
+
+    document.getElementById('file-table').innerHTML =
+      '<thead><tr>' +
+      '<th data-col="object">Source File <span class="sort-arrow"></span></th>' +
+      '<th data-col="code" class="num">Code <span class="sort-arrow"></span></th>' +
+      '<th data-col="ro_data" class="num">RO Data <span class="sort-arrow"></span></th>' +
+      '<th data-col="rw_data" class="num">RW Data <span class="sort-arrow"></span></th>' +
+      '<th data-col="zi_data" class="num">ZI Data <span class="sort-arrow"></span></th>' +
+      '<th data-col="debug" class="num">Debug <span class="sort-arrow"></span></th>' +
+      '<th data-col="total" class="num">Total <span class="sort-arrow">▼</span></th>' +
+      '</tr></thead><tbody>' + tbody +
+      '<tfoot><tr style="font-weight:700;background:#f9fafb">' +
+      '<td>Total (' + filtered.length + ' files)</td>' +
+      '<td class="num">' + totalCode.toLocaleString() + '</td>' +
+      '<td class="num">' + totalRO.toLocaleString() + '</td>' +
+      '<td class="num">' + totalRW.toLocaleString() + '</td>' +
+      '<td class="num">' + totalZI.toLocaleString() + '</td>' +
+      '<td class="num">—</td>' +
+      '<td class="num">' + fmtBytes(totalAll) + '</td>' +
+      '</tr></tfoot>';
+  }
+
+  function setSort(col) {
+    if (sortCol === col) { sortDir = sortDir === 'desc' ? 'asc' : 'desc'; }
+    else { sortCol = col; sortDir = 'desc'; }
+    renderTable(document.getElementById('file-search').value);
+  }
+
+  // Group toggle
+  const groupBtns = document.getElementById('group-btns');
+  groupBtns.innerHTML =
+    '<button class="active" data-g="all">全部</button>' +
+    '<button data-g="user">用户代码</button>' +
+    '<button data-g="library">标准库</button>';
+  groupBtns.addEventListener('click', function(e) {
+    if (e.target.tagName === 'BUTTON') {
+      currentGroup = e.target.dataset.g;
+      groupBtns.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+      e.target.classList.add('active');
+      renderTable(document.getElementById('file-search').value);
+    }
+  });
+
+  // Search
+  document.getElementById('file-search').addEventListener('input', function() {
+    renderTable(this.value);
+  });
+
+  // Sort on header click
+  document.getElementById('file-table').addEventListener('click', function(e) {
+    const th = e.target.closest('th');
+    if (th && th.dataset.col) setSort(th.dataset.col);
+  });
+
+  renderTable('');
+})();
+
+// ===== Function Table =====
+(function initFnTable() {
+  let allFns = DATA.functions;
+  let sortMode = 'size-desc';
+
+  document.getElementById('fn-count').textContent =
+    '(' + allFns.length + ' functions)';
+
+  function renderTable(filterText) {
+    filterText = (filterText || '').toLowerCase();
+    let filtered = allFns;
+    if (filterText) {
+      filtered = filtered.filter(f =>
+        f.name.toLowerCase().includes(filterText) ||
+        f.object.toLowerCase().includes(filterText)
+      );
+    }
+
+    // Sort
+    if (sortMode === 'size-desc') filtered.sort((a, b) => b.size - a.size);
+    else if (sortMode === 'size-asc') filtered.sort((a, b) => a.size - b.size);
+    else if (sortMode === 'name') filtered.sort((a, b) => a.name.localeCompare(b.name));
+    else if (sortMode === 'file') filtered.sort((a, b) => a.object.localeCompare(b.object) || b.size - a.size);
+
+    const render = filtered.slice(0, 200).map(f => {
+      let cls = '';
+      if (f.size > 500) cls = 'fn-big';
+      else if (f.size > 200) cls = 'fn-med';
+      return '<tr>' +
+        '<td class="' + cls + '">' + f.name + '</td>' +
+        '<td class="num ' + cls + '">' + f.size.toLocaleString() + '</td>' +
+        '<td class="mono">' + f.addr + '</td>' +
+        '<td>' + f.object + '</td>' +
+        '</tr>';
+    }).join('');
+
+    let note = '';
+    if (filtered.length > 200) {
+      note = '<tr><td colspan="4" style="text-align:center;color:var(--text-secondary)">Showing first 200 of ' + filtered.length + ' functions. Use search to narrow down.</td></tr>';
+    }
+
+    document.getElementById('fn-table').innerHTML =
+      '<thead><tr>' +
+      '<th>Function Name</th>' +
+      '<th class="num">Size (Bytes)</th>' +
+      '<th>Address</th>' +
+      '<th>Source File</th>' +
+      '</tr></thead><tbody>' + render + note + '</tbody>';
+  }
+
+  document.getElementById('fn-search').addEventListener('input', function() {
+    renderTable(this.value);
+  });
+  document.getElementById('fn-sort').addEventListener('change', function() {
+    sortMode = this.value;
+    renderTable(document.getElementById('fn-search').value);
+  });
+
+  renderTable('');
+})();
+</script>
+
+</body>
+</html>
